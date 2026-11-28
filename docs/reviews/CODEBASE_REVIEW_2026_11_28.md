@@ -7,7 +7,7 @@
 | Date | 2026-11-28 |
 | Mode | full |
 | Prior review | none (first report in `docs/reviews/`) |
-| Resolution | H1, H2, H4, H5 and M2 fixed in PR #6 (merged as `70eb8b4`); H3 fixed in PR #7 (merged as `b8dd0a6`); the rest are open |
+| Resolution | H1, H2, H4, H5 and M2 fixed in PR #6 (merged as `70eb8b4`); H3 fixed in PR #7 (merged as `b8dd0a6`); M3 and M4 fixed in PR #8 (merged as `2009642`); the rest are open |
 
 ## Executive summary
 
@@ -62,8 +62,8 @@ Side effect during the audit: the packaging agent's first sandbox run was not fu
 | H5 | High | functions:3, 164-172, 147, 157 | Under `set -e` a failed `nsupdate` exits right away: the error log never runs and the `-d` daemon dies | Fixed (PR #6) |
 | M1 | Medium | functions:63-64 [SAST] | `USEPROXY=false` does not disable the proxy (`'*'` passed to curl with literal quotes) | Open |
 | M2 | Medium | functions:129, 64 | A failed external lookup silently falls back to the interface IP; `curl -s` without `-f` accepts an HTTP error page as the IP | Fixed (PR #6) |
-| M3 | Medium | functions:155 | Private-range filter covers only RFC1918: CGNAT 100.64/10, 127/8, 169.254/16, 0/8 and all IPv6 pass | Open |
-| M4 | Medium | functions:34-35 | `USE_IPV6=false` / `FORCE_TCP=false` (documented values) *enable* the option | Open |
+| M3 | Medium | functions:155 | Private-range filter covers only RFC1918: CGNAT 100.64/10, 127/8, 169.254/16, 0/8 and all IPv6 pass | Fixed (PR #8) |
+| M4 | Medium | functions:34-35 | `USE_IPV6=false` / `FORCE_TCP=false` (documented values) *enable* the option | Fixed (PR #8) |
 | M5 | Medium | functions:106, 119 | IPv6 mode is broken: the current record is always looked up as A, and `get_interface_ip` cannot parse IPv6 | Open |
 | M6 | Medium | ddns-update:9-18 | `-c FILE` is ignored (the default conf is already sourced); `-d -c X` takes `-c` as INTERVAL | Open |
 | M7 | Medium | functions:46, 51; ddns-update.spec:136 | Setting `LOGFILE` either stops every update (`logger -f` on a missing file returns 1 under `set -e`) or is ignored; `%ghost %dir` declares the log file as a directory | Open |
