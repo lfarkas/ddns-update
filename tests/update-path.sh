@@ -206,6 +206,14 @@ for a in 2001:db8:0:0:0:0:0:1 ::2:1 64:ff9b::c633:6401; do
 	d=$(new_case "su_$a" "$a"); USE_IPV6=true run "$d"
 	check "special-use still sends $a" "1" "$(sent "$d" AAAA "$a")"
 done
+# A dotted IPv4 tail with an octet that is not 0-255 cannot be read, so it
+# is rejected; a well-formed dotted tail still goes through.
+for a in 2001:db8::1.256.3.4 2001:db8::1.2.a.4; do
+	d=$(new_case "su_$a" "$a"); USE_IPV6=true run "$d"
+	check "special-use rejects unreadable $a" "0|1" "$(rejected "$d")"
+done
+d=$(new_case su_dotted 64:ff9b::198.51.100.1); USE_IPV6=true run "$d"
+check "special-use still sends 64:ff9b::198.51.100.1" "1" "$(sent "$d" AAAA 64:ff9b::198.51.100.1)"
 
 # M4: "false" (a documented value) must not switch an option on.
 d=$(new_case m4_v6false '198.51.100.9'); USE_IPV6=false run "$d"

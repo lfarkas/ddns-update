@@ -168,6 +168,8 @@ ipv6_hex() {
 			# Dotted IPv4 tail: two hex groups.
 			n = split(a, p, ":")
 			if (split(p[n], o, ".") != 4) exit
+			for (k = 1; k <= 4; k++)
+				if (o[k] !~ /^[0-9][0-9]?[0-9]?$/ || o[k] + 0 > 255) exit
 			a = substr(a, 1, length(a) - length(p[n])) \
 				sprintf("%x:%x", o[1] * 256 + o[2], o[3] * 256 + o[4])
 		}
@@ -187,8 +189,9 @@ ipv6_hex() {
 }
 
 # $1 = address that passed valid_ip. Succeeds if it must not be published:
-# private, CGNAT, loopback, link-local, unspecified, multicast, reserved,
-# IPv6 ULA or IPv4-mapped. An IPv6 address that cannot be read counts too.
+# private, CGNAT, loopback, link-local, unspecified, IPv4 multicast 224/4,
+# IPv4 reserved 240/4, IPv6 ULA or IPv4-mapped. IPv6 multicast is not
+# filtered. An IPv6 address that cannot be read counts too.
 special_ip() {
 	local _hex
 	case "$1" in
