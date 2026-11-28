@@ -7,6 +7,7 @@
 | Date | 2026-11-28 |
 | Mode | full |
 | Prior review | none (first report in `docs/reviews/`) |
+| Resolution | H1, H2, H4, H5 and M2 fixed in PR #6 (merged as `70eb8b4`); the rest are open |
 
 ## Executive summary
 
@@ -52,36 +53,36 @@ Side effect during the audit: the packaging agent's first sandbox run was not fu
 
 ## New findings
 
-| ID | Sev | Location | Description |
-|---|---|---|---|
-| H1 | High | functions:129, 138-144 | Unvalidated `NEW_IP` is put into the nsupdate input; a newline injects extra signed `update` commands |
-| H2 | High | functions:43, ddns-update.conf:91-98 | Default external-IP lookup (and every documented alternative) uses plain HTTP |
-| H3 | High | ddns-update.spec:131-132, 50-ddns-update:9, functions:10, functions:136 | Config dir and file are owned by the `ddns-update` service user, but root sources them (dispatcher, cron); root also runs `chcon` on a `KEY` path the user controls |
-| H4 | High | functions:128, ddns-update:29-32 | `-d` daemon finds `NEW_IP` once and never again, so it reverts correct updates made by other runs |
-| H5 | High | functions:3, 164-172, 147, 157 | Under `set -e` a failed `nsupdate` exits right away: the error log never runs and the `-d` daemon dies |
-| M1 | Medium | functions:63-64 [SAST] | `USEPROXY=false` does not disable the proxy (`'*'` passed to curl with literal quotes) |
-| M2 | Medium | functions:129, 64 | A failed external lookup silently falls back to the interface IP; `curl -s` without `-f` accepts an HTTP error page as the IP |
-| M3 | Medium | functions:155 | Private-range filter covers only RFC1918: CGNAT 100.64/10, 127/8, 169.254/16, 0/8 and all IPv6 pass |
-| M4 | Medium | functions:34-35 | `USE_IPV6=false` / `FORCE_TCP=false` (documented values) *enable* the option |
-| M5 | Medium | functions:106, 119 | IPv6 mode is broken: the current record is always looked up as A, and `get_interface_ip` cannot parse IPv6 |
-| M6 | Medium | ddns-update:9-18 | `-c FILE` is ignored (the default conf is already sourced); `-d -c X` takes `-c` as INTERVAL |
-| M7 | Medium | functions:46, 51; ddns-update.spec:136 | Setting `LOGFILE` either stops every update (`logger -f` on a missing file returns 1 under `set -e`) or is ignored; `%ghost %dir` declares the log file as a directory |
-| M8 | Medium | 50-ddns-update:9, 14; functions:15 | With the shipped config (`IF=` → eth0) the NetworkManager hook never updates on hosts with modern interface names; it still runs DNS lookups on every event, with no timeouts |
-| M9 | Medium | 50-ddns-update, ddns-dbus-daemon, sample cron, `-d` | No lock between the callers: concurrent runs can leave a stale IP in DNS |
-| M10 | Medium | ddns-dbus-daemon:7-11 | One full run per D-Bus signal (no coalescing, all IP4Config objects); no `sender=` match, so any local user can trigger runs |
-| M11 | Medium | ddns-update.service, ddns-update.spec:13 | Service ends silently when dbus-monitor exits or is missing; no `Restart=`; dbus-tools/curl/iproute not required |
-| M12 | Medium | README:12-14 | Manual install is wrong: linking `/usr/bin/ddns-update` as the dispatcher fails ("Unknown parameter eth0"), and `functions` is never copied |
-| L1 | Low | functions:135 | Several legacy `K*.private` files (after a rollover) give "Key file missing" because the glob is unquoted |
-| L2 | Low | functions:22-23 | Hostname with no dot gives ZONE=hostname and FQDN `host.host.` |
-| L3 | Low | functions:50, 129, 153 | Boolean settings are run as commands (`ALLOW_PRIVATE=yes` runs `yes` forever) |
-| L4 | Low | functions:10, 50-ddns-update:14 [SAST] | bash-only `source` and `==` under `#!/bin/sh` (break on dash; fine on Fedora/EL) |
-| L5 | Low | ddns-update:28, ddns-update.service:8, tmpfiles-ddns-update.conf | PID file handling: `PIDFile=` is never written; root writes the pid into a directory the user owns; no cleanup trap |
-| L6 | Low | functions:91-96, 111-112 | SOA and current-record lookups are not authenticated; the web fallback sends the FQDN to a third party |
-| L7 | Low | ddns-update.initscript:33, 36, 46 | SysV script (EL≤6 builds only): `start` hangs or silently does nothing; `stop`/`status` cannot find the daemon |
-| L8 | Low | ddns-update.spec | License tag `GPLv2+` vs GPLv3 LICENSE (and not SPDX); Source0 URL; stray `mkdir …/lfarkas`; unowned dirs; obsolete sections; stale changelog |
-| L9 | Low | ddns-update.service | Obsolete `After=syslog.target`; `network.target` instead of network-online; no hardening |
-| L10 | Low | README:3-7, 65-66, 99-104; ddns-update.conf:53 | Docs drift: Dockerfile is git-ignored, wrong "sample" paths and cron frequency; the key comment lacks the chown hint |
-| L11 | Low | tests/ | Tests can be affected by the caller's environment (an exported `SERVER`), the dig stub ignores its arguments, the core update path is untested, and nothing runs the tests automatically |
+| ID | Sev | Location | Description | Status |
+|---|---|---|---|---|
+| H1 | High | functions:129, 138-144 | Unvalidated `NEW_IP` is put into the nsupdate input; a newline injects extra signed `update` commands | Fixed (PR #6) |
+| H2 | High | functions:43, ddns-update.conf:91-98 | Default external-IP lookup (and every documented alternative) uses plain HTTP | Fixed (PR #6) |
+| H3 | High | ddns-update.spec:131-132, 50-ddns-update:9, functions:10, functions:136 | Config dir and file are owned by the `ddns-update` service user, but root sources them (dispatcher, cron); root also runs `chcon` on a `KEY` path the user controls | Open |
+| H4 | High | functions:128, ddns-update:29-32 | `-d` daemon finds `NEW_IP` once and never again, so it reverts correct updates made by other runs | Fixed (PR #6) |
+| H5 | High | functions:3, 164-172, 147, 157 | Under `set -e` a failed `nsupdate` exits right away: the error log never runs and the `-d` daemon dies | Fixed (PR #6) |
+| M1 | Medium | functions:63-64 [SAST] | `USEPROXY=false` does not disable the proxy (`'*'` passed to curl with literal quotes) | Open |
+| M2 | Medium | functions:129, 64 | A failed external lookup silently falls back to the interface IP; `curl -s` without `-f` accepts an HTTP error page as the IP | Fixed (PR #6) |
+| M3 | Medium | functions:155 | Private-range filter covers only RFC1918: CGNAT 100.64/10, 127/8, 169.254/16, 0/8 and all IPv6 pass | Open |
+| M4 | Medium | functions:34-35 | `USE_IPV6=false` / `FORCE_TCP=false` (documented values) *enable* the option | Open |
+| M5 | Medium | functions:106, 119 | IPv6 mode is broken: the current record is always looked up as A, and `get_interface_ip` cannot parse IPv6 | Open |
+| M6 | Medium | ddns-update:9-18 | `-c FILE` is ignored (the default conf is already sourced); `-d -c X` takes `-c` as INTERVAL | Open |
+| M7 | Medium | functions:46, 51; ddns-update.spec:136 | Setting `LOGFILE` either stops every update (`logger -f` on a missing file returns 1 under `set -e`) or is ignored; `%ghost %dir` declares the log file as a directory | Open |
+| M8 | Medium | 50-ddns-update:9, 14; functions:15 | With the shipped config (`IF=` → eth0) the NetworkManager hook never updates on hosts with modern interface names; it still runs DNS lookups on every event, with no timeouts | Open |
+| M9 | Medium | 50-ddns-update, ddns-dbus-daemon, sample cron, `-d` | No lock between the callers: concurrent runs can leave a stale IP in DNS | Open |
+| M10 | Medium | ddns-dbus-daemon:7-11 | One full run per D-Bus signal (no coalescing, all IP4Config objects); no `sender=` match, so any local user can trigger runs | Open |
+| M11 | Medium | ddns-update.service, ddns-update.spec:13 | Service ends silently when dbus-monitor exits or is missing; no `Restart=`; dbus-tools/curl/iproute not required | Open |
+| M12 | Medium | README:12-14 | Manual install is wrong: linking `/usr/bin/ddns-update` as the dispatcher fails ("Unknown parameter eth0"), and `functions` is never copied | Open |
+| L1 | Low | functions:135 | Several legacy `K*.private` files (after a rollover) give "Key file missing" because the glob is unquoted | Open |
+| L2 | Low | functions:22-23 | Hostname with no dot gives ZONE=hostname and FQDN `host.host.` | Open |
+| L3 | Low | functions:50, 129, 153 | Boolean settings are run as commands (`ALLOW_PRIVATE=yes` runs `yes` forever) | Open |
+| L4 | Low | functions:10, 50-ddns-update:14 [SAST] | bash-only `source` and `==` under `#!/bin/sh` (break on dash; fine on Fedora/EL) | Open |
+| L5 | Low | ddns-update:28, ddns-update.service:8, tmpfiles-ddns-update.conf | PID file handling: `PIDFile=` is never written; root writes the pid into a directory the user owns; no cleanup trap | Open |
+| L6 | Low | functions:91-96, 111-112 | SOA and current-record lookups are not authenticated; the web fallback sends the FQDN to a third party | Open |
+| L7 | Low | ddns-update.initscript:33, 36, 46 | SysV script (EL≤6 builds only): `start` hangs or silently does nothing; `stop`/`status` cannot find the daemon | Open |
+| L8 | Low | ddns-update.spec | License tag `GPLv2+` vs GPLv3 LICENSE (and not SPDX); Source0 URL; stray `mkdir …/lfarkas`; unowned dirs; obsolete sections; stale changelog | Open |
+| L9 | Low | ddns-update.service | Obsolete `After=syslog.target`; `network.target` instead of network-online; no hardening | Open |
+| L10 | Low | README:3-7, 65-66, 99-104; ddns-update.conf:53 | Docs drift: Dockerfile is git-ignored, wrong "sample" paths and cron frequency; the key comment lacks the chown hint | Open |
+| L11 | Low | tests/ | Tests can be affected by the caller's environment (an exported `SERVER`), the dig stub ignores its arguments, the core update path is untested, and nothing runs the tests automatically | Open |
 
 ## Detailed analysis
 
