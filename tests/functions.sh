@@ -69,6 +69,8 @@ fn 'web_query https://ip.test/' > /dev/null
 check "M8 curl has a time limit" "1" "$(args curl | grep -c -- '--max-time 15')"
 fn 'web_query https://ip.test/' CMD=wget > /dev/null
 check "M8 wget has a time limit" "1" "$(args wget | grep -c -- '-T 15')"
+fn 'timeout() { printf "%s\n" "$@" > "$T/timeout.args"; }; web_query https://ip.test/' CMD=links > /dev/null
+check "M8 links has a time limit" "15 links -source https://ip.test/" "$(args timeout)"
 fn 'find_dns_ip h.test.zone. 127.0.0.1' > /dev/null
 check "M8 dig has a time limit" "1" "$(args dig | grep -c '+time=3 +tries=2')"
 
@@ -140,11 +142,11 @@ check "L1 two K* files: reason logged" "1" "$(grep -c 'Several key files match' 
 rm "$TMP/conf"/K*
 
 # L2: a host name with no dot gives no zone (not ZONE=<host name>), and
-# the update is refused with a clear error.
+# the update is refused with a clear error, before any lookup.
 echo myhost > "$TMP/hostname"
 check "L2 no dot: HOST" "myhost" "$(fn 'echo "$HOST"' HOST= ZONE=)"
 check "L2 no dot: ZONE empty" "" "$(fn 'echo "$ZONE"' HOST= ZONE=)"
-check "L2 no dot: update refused" "rc=1" "$(fn 'NEW_IP=198.51.100.1; send_update() { echo sent; }; ddns_update || echo "rc=$?"' HOST= ZONE=)"
+check "L2 no dot: update refused, nothing looked up" "rc=1" "$(fn 'discover_ip() { echo looked up; }; send_update() { echo sent; }; discover_update || echo "rc=$?"' HOST= ZONE=)"
 check "L2 no dot: reason logged" "1" "$(grep -c 'No zone' "$TMP/logger" 2>/dev/null)"
 echo myhost.example.org > "$TMP/hostname"
 check "L2 FQDN host name: ZONE" "example.org" "$(fn 'echo "$ZONE"' HOST= ZONE=)"

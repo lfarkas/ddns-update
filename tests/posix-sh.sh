@@ -17,9 +17,11 @@ TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/conf"
 # Use copies: functions sources $CONF_DIR/ddns-update.conf, and the hook
-# sources /usr/libexec/ddns-update/functions.
+# sources /etc/ddns-update/ddns-update.conf and
+# /usr/libexec/ddns-update/functions.
 sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
-sed "s#/usr/libexec/ddns-update/functions#$TMP/hook-functions#" \
+sed -e "s#/usr/libexec/ddns-update/functions#$TMP/hook-functions#" \
+	-e "s#/etc/ddns-update/ddns-update.conf#$TMP/hook.conf#" \
 	"$ROOT/50-ddns-update" > "$TMP/50-ddns-update"
 
 fail=0
@@ -58,10 +60,9 @@ check "web_query CMD=wget_busybox under dash" "--proxy off -T 15 -q -O - https:/
 check "web_query CMD=wget under dash" "--no-proxy -T 15 -q -O - https://ip.test/" \
 	"$(wget_args wget)"
 
-# The hook's functions stub: IF is the configured interface.
+# The hook's config sets the interface; its functions stub records the run.
+echo IF=eth0 > "$TMP/hook.conf"
 cat > "$TMP/hook-functions" <<'EOF'
-IF=eth0
-OUT_IF=eth0
 logger() { :; }
 discover_update() { echo "update $IF"; }
 EOF

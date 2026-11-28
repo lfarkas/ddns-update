@@ -46,7 +46,9 @@ start() {
 	# the background as the service user, in its own process group
 	# (setsid), and record its PID.
 	runuser -s /bin/sh ddns-update -c "setsid $exec < /dev/null > /dev/null 2>&1 & echo \$!" > $pid
-	if [ $? -eq 0 ] && [ -s $pid ]; then
+	# A daemon that cannot run (no system bus) ends at once: check that it
+	# still runs a moment later.
+	if [ $? -eq 0 ] && [ -s $pid ] && sleep 1 && status -p $pid $prog > /dev/null 2>&1; then
 		RETVAL=0
 		success
 		touch $lockfile
@@ -64,14 +66,15 @@ stop() {
 	# Stop the whole process group: the daemon is a pipeline, so its loop
 	# and dbus-monitor are separate processes. If the daemon died, its PID
 	# may now lead another program's group: kill only the daemon's.
+	# A daemon that does not run is stopped already (LSB: success).
 	if [ -s $pid ] && tr '\0' ' ' 2> /dev/null < /proc/`cat $pid`/cmdline | grep -qF "$exec" &&
-		kill -TERM -- -`cat $pid` 2> /dev/null; then
+		! kill -TERM -- -`cat $pid` 2> /dev/null; then
+		RETVAL=1
+		failure
+	else
 		RETVAL=0
 		success
 		rm -f $lockfile
-	else
-		RETVAL=1
-		failure
 	fi
 	rm -f $pid
 	echo

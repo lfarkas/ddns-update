@@ -13,10 +13,13 @@ esac
 
 PATH=/usr/sbin:/sbin:$PATH
 
-. /usr/libexec/ddns-update/functions
+# The configured interface (IF); empty means any interface. Read it from
+# the config alone, for the same reason; functions sources it again.
+CONF=/etc/ddns-update/ddns-update.conf
+[ ! -f "$CONF" ] || . "$CONF"
+[ -z "$IF" ] || [ "$1" = "$IF" ] || exit 0
 
-# OUT_IF is the configured IF; empty means any interface.
-[ -z "$OUT_IF" ] || [ "$1" = "$OUT_IF" ] || exit 0
+. /usr/libexec/ddns-update/functions
 
 logger -s "ddns-update NetworkManager-dispatcher $2 $1"
 discover_update

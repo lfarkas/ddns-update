@@ -23,7 +23,7 @@ set_defaults() {
 	# ZONE=$(expr `cat /proc/sys/kernel/hostname` : '[^.][^.]*\.\(.*\)')
 	# ZONE=$(sed -n 's/[^.]*\.//p' < /proc/sys/kernel/hostname)
 	[ -n "$HOST" ]   || HOST=`cut -d. -f1 < /proc/sys/kernel/hostname`
-	# -s: a host name with no dot gives no zone (ddns_update refuses it).
+	# -s: a host name with no dot gives no zone (discover_update refuses it).
 	[ -n "$ZONE" ]   || ZONE=`cut -s -d. -f2- < /proc/sys/kernel/hostname`
 	FQDN="$HOST.$ZONE."
 
@@ -84,10 +84,11 @@ web_query() {
 			wget $NOPROXY $OUT_PARAM -T 15 -q -O - "$@"
 			;;
 		links)
+			# links has no overall time limit of its own.
 			if [ "$USEPROXY" != false ]; then
-				links -source "$@"
+				timeout 15 links -source "$@"
 			else
-				no_proxy='*' links -source "$@"
+				no_proxy='*' timeout 15 links -source "$@"
 			fi
 			;;
 		fetch)
@@ -279,10 +280,6 @@ send_update()
 
 ddns_update() {
 	RC=0
-	if [ -z "$ZONE" ]; then
-		log "Error: No zone: the host name has no domain part; set ZONE in $CONF."
-		return 1
-	fi
 	# Check before the comparison: a failed lookup (empty NEW_IP) must not
 	# pass as "no change" when DNS_IP is empty too.
 	if ! valid_ip "$NEW_IP" "$RRTYPE"; then
@@ -310,6 +307,11 @@ ddns_update() {
 
 discover_update() {
 	local _rc
+	# Before any lookup: without a zone the FQDN and the server are wrong.
+	if [ -z "$ZONE" ]; then
+		log "Error: No zone: the host name has no domain part; set ZONE in $CONF."
+		return 1
+	fi
 	# One run at a time: the NetworkManager hook (root), the D-Bus service,
 	# cron and "-d" can run together, and a run that read the address
 	# before a change could send its update last. The lock is on the

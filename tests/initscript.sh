@@ -25,7 +25,7 @@ check() {
 	fi
 }
 
-for c in bash setsid pkill; do
+for c in bash setsid pgrep; do
 	if ! command -v $c >/dev/null 2>&1; then
 		echo "skip initscript checks: $c is not installed"
 		exit 0
@@ -61,7 +61,8 @@ init() {
 	echo $?
 }
 pid() { cat "$TMP/run/ddns-dbus-daemon.pid" 2>/dev/null; }
-alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && echo yes || echo no; }
+# A zombie (ended, not yet reaped) does not count.
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && [ "$(sed 's/.*) //;s/ .*//' /proc/$1/stat 2>/dev/null)" != Z ] && echo yes || echo no; }
 
 check "L7 networking down: start fails" "1" "$(init start)"
 check "L7 networking down: says why" "1" "$(grep -c 'networking is not up' "$TMP/out")"
@@ -83,10 +84,20 @@ check "L7 status: stopped" "1" "$( [ "$(init status)" != 0 ] && echo 1 || echo 0
 setsid sleep 300 & other=$!
 sleep 1
 echo "$other" > "$TMP/run/ddns-dbus-daemon.pid"
-init stop > /dev/null
+# The daemon is stopped already: that is success (LSB).
+check "stale PID file: stop returns 0" "0" "$(init stop)"
 check "stale PID file: stop leaves another process group alone" "yes" "$(alive "$other")"
 check "stale PID file: stop removes it" "" "$(pid)"
 kill "$other" 2>/dev/null
+check "not running: stop returns 0" "0" "$(init stop)"
+
+# A daemon that ends at once (no system bus): start fails and leaves no
+# PID or lock file.
+mv "$TMP/ddns-dbus-daemon" "$TMP/daemon.good"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/ddns-dbus-daemon"; chmod +x "$TMP/ddns-dbus-daemon"
+check "daemon ends at once: start fails" "1" "$(init start)"
+check "daemon ends at once: no PID or lock file" "|no" "$(pid)|$([ -e "$TMP/lock/ddns-dbus-daemon" ] && echo yes || echo no)"
+mv "$TMP/daemon.good" "$TMP/ddns-dbus-daemon"
 
 # NetworkManager alone (no network service) is enough.
 rm "$TMP/lock/network"; touch "$TMP/lock/NetworkManager"

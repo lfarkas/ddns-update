@@ -63,18 +63,12 @@ It's designed to use with NetworkManager although can be used without it.
    NetworkManager. Since in this case if NetworkManager detect or trigger
    any changes it can re-run the tool so immediately update the DNS.
 
--------------- If you don't use NetworkManager ------------------
-
-3. From cron where you can run it in a regular inteval eg every 5 minutes.
-   See in sample/ddns-update.cron
-
-4. From dhclient or dhcpcd when an interface bring up.
-   See in sample/dhclient-exit-hooks or sample/dhcpcd-eth0.exe
-
-5. And as the worse case you can run it as a system service, with systemd
+3. And as the worse case you can run it as a system service, with systemd
    (ddns-update.service) or the SysV init script (ddns-update.initscript).
    The service runs ddns-update whenever NetworkManager changes an IPv4
-   configuration.
+   configuration, so it needs NetworkManager too. It needs the package as
+   well: the package installs the service and creates the ddns-update
+   user that runs it; the manual installation above does neither.
    - Enable the service with:
      systemctl enable ddns-update
      or
@@ -83,6 +77,14 @@ It's designed to use with NetworkManager although can be used without it.
      systemctl start ddns-update
      or
      service ddns-update start
+
+-------------- If you don't use NetworkManager ------------------
+
+4. From cron where you can run it in a regular inteval eg every 5 minutes.
+   See in sample/ddns-update.cron
+
+5. From dhclient or dhcpcd when an interface bring up.
+   See in sample/dhclient-exit-hooks or sample/dhcpcd-eth0.exe
 
 
 WORKING MODE of DDNS-UPDATE

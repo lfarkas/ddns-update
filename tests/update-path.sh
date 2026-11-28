@@ -262,6 +262,13 @@ check "M6 -d 60: interval 60" "60" "$(cat "$d/sleep.args" 2>/dev/null)"
 d=$(new_case m6_dbad '198.51.100.8'); run "$d" -d abc
 check "M6 -d abc: run fails" "1" "$(cat "$d/rc")"
 check "M6 -d abc: error shown" "1" "$(grep -c 'Unknown parameter abc' "$d/out")"
+# -d 0 would run the lookups without a pause.
+d=$(new_case m6_dzero '198.51.100.8'); run "$d" -d 0
+check "M6 -d 0: run fails" "1" "$(cat "$d/rc")"
+check "M6 -d 0: error shown" "1" "$(grep -c 'Unknown parameter 0' "$d/out")"
+d=$(new_case m6_cempty '198.51.100.8'); run "$d" -c ""
+check "M6 -c empty name: run fails" "1" "$(cat "$d/rc")"
+check "M6 -c empty name: no update" "0" "$(updates "$d")"
 d=$(new_case m6_missing '198.51.100.8'); run "$d" -c "$TMP/missing.conf"
 check "M6 -c missing file: run fails" "1" "$(cat "$d/rc")"
 check "M6 -c missing file: no update" "0" "$(updates "$d")"
@@ -277,12 +284,17 @@ USE_IPV6=true run "$d" -c "$TMP/iface.conf"
 check "interface IPv6: stable address is sent" "1" "$(sent "$d" AAAA 2001:db8::5)"
 
 # A run directory the caller cannot open (it is 0750 ddns-update) must not
-# end the run: the update goes on without the lock. Root opens it anyway.
-chmod 000 "$TMP/run"
-d=$(new_case lockdenied '198.51.100.6'); run "$d"
-chmod 755 "$TMP/run"
-check "unreadable run dir: update is sent" "1" "$(sent "$d" A 198.51.100.6)"
-check "unreadable run dir: run succeeds" "0" "$(cat "$d/rc")"
+# end the run: the update goes on without the lock. Root opens it anyway,
+# so the case cannot run as root.
+if [ "$(id -u)" = 0 ]; then
+	echo "skip unreadable run dir: root opens it anyway"
+else
+	chmod 000 "$TMP/run"
+	d=$(new_case lockdenied '198.51.100.6'); run "$d"
+	chmod 755 "$TMP/run"
+	check "unreadable run dir: update is sent" "1" "$(sent "$d" A 198.51.100.6)"
+	check "unreadable run dir: run succeeds" "0" "$(cat "$d/rc")"
+fi
 
 check "dig was always asked @SERVER for the FQDN and type" "" "$(cat "$TMP"/*/dig.bad 2>/dev/null)"
 
