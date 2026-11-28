@@ -1,21 +1,32 @@
 #!/bin/sh
 
-. /usr/libexec/ddns-update/functions
-
+# Read the arguments before functions is sourced: it sources the config
+# and sets the defaults, so -c must be known first.
+CONF=
 DAEMON=false
+DAEMON_INTERVAL=
 
 while [ $# -gt 0 ]; do
 	case $1 in
 		-c)
+			if [ $# -lt 2 ]; then
+				echo "Option -c needs a file name" 1>&2
+				exit 1
+			fi
 			CONF="$2"
 			shift
 			;;
 		-d|--daemon)
 			DAEMON=true
-			if [ $# -ge 2 ]; then
-				INTERVAL=$2
-				shift
-			fi
+			# An optional interval in seconds; anything else is read as the
+			# next parameter.
+			case $2 in
+				'' | *[!0-9]*) ;;
+				*)
+					DAEMON_INTERVAL=$2
+					shift
+					;;
+			esac
 			;;
 		*)
 			echo "Unknown parameter $1" 1>&2
@@ -24,8 +35,23 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+if [ -n "$CONF" ]; then
+	if [ ! -f "$CONF" ]; then
+		echo "Config file $CONF not found" 1>&2
+		exit 1
+	fi
+	# "." looks a name without a slash up in PATH.
+	case $CONF in
+		*/*) ;;
+		*) CONF=./$CONF ;;
+	esac
+fi
+
+. /usr/libexec/ddns-update/functions
+
+[ -z "$DAEMON_INTERVAL" ] || INTERVAL=$DAEMON_INTERVAL
+
 if $DAEMON ; then
-	echo $$ > /run/ddns-update/ddns-update.pid
 	# A NEW_IP given by the caller is a fixed address; otherwise look the
 	# address (and the DNS record) up again on every pass.
 	FIXED_IP=$NEW_IP

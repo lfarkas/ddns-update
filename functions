@@ -5,7 +5,8 @@ set -e
 PATH=/usr/sbin:/sbin:$PATH
 
 CONF_DIR=/etc/ddns-update
-CONF=$CONF_DIR/ddns-update.conf
+# ddns-update -c sets CONF before it sources this file.
+[ -n "$CONF" ] || CONF=$CONF_DIR/ddns-update.conf
 
 [ ! -f "$CONF" ] || . "$CONF"
 

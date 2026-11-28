@@ -5,7 +5,6 @@ After=syslog.target network.target nss-lookup.target
 [Service]
 User=ddns-update
 Group=ddns-update
-PIDFile=/run/ddns-update/ddns-update.pid
 ExecStart=/usr/bin/ddns-dbus-daemon
 
 [Install]

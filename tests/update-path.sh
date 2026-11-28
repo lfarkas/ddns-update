@@ -16,8 +16,7 @@ mkdir "$TMP/conf"
 # Use copies: functions sources $CONF_DIR/ddns-update.conf, and ddns-update
 # sources /usr/libexec/ddns-update/functions and writes /run/ddns-update.
 sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
-sed -e "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
-	-e "s#/run/ddns-update/ddns-update.pid#$TMP/pid#" \
+sed "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
 	"$ROOT/ddns-update" > "$TMP/ddns-update"
 
 fail=0
@@ -40,7 +39,8 @@ check() {
 #   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
 #   ip:       prints $TMP/ifaddr (the interface address)
 #   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc
-#   sleep:    ends the run after $PASSES passes of ddns-update -d
+#   sleep:    logs its argument, ends the run after $PASSES passes of
+#             ddns-update -d
 STUBS='
 curl() {
 	echo "$*" >> "$T/curl.args"
@@ -62,6 +62,7 @@ nsupdate() {
 logger() { shift 2; echo "$*" >> "$T/log"; }
 chcon() { :; }
 sleep() {
+	echo "$1" >> "$T/sleep.args"
 	p=$(( $(cat "$T/passes" 2>/dev/null || echo 0) + 1 )); echo $p > "$T/passes"
 	[ "$p" -lt "$PASSES" ] || exit 0
 }
@@ -223,5 +224,22 @@ check "M4 FORCE_TCP=false: nsupdate ran" "1" "$(grep -c . "$d/ns.args" 2>/dev/nu
 check "M4 FORCE_TCP=false: no -v" "0" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
 d=$(new_case m4_tcptrue '198.51.100.9'); FORCE_TCP=true run "$d"
 check "M4 FORCE_TCP=true: -v" "1" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
+
+# M6: the arguments are read before the config is sourced, so -c works,
+# and -d takes the next argument as its interval only if it is a number.
+echo 'TTL=77' > "$TMP/custom.conf"
+d=$(new_case m6_conf '198.51.100.8'); run "$d" -c "$TMP/custom.conf"
+check "M6 -c FILE is used" "1" "$(grep -c 'update add h.test.zone. 77 A 198.51.100.8$' "$d"/ns.in.1 2>/dev/null)"
+d=$(new_case m6_dconf '198.51.100.8'); run "$d" -d -c "$TMP/custom.conf"
+check "M6 -d -c FILE: default interval" "300" "$(cat "$d/sleep.args" 2>/dev/null)"
+check "M6 -d -c FILE: FILE is used" "1" "$(grep -c 'update add h.test.zone. 77 A' "$d"/ns.in.1 2>/dev/null)"
+d=$(new_case m6_dnum '198.51.100.8'); run "$d" -d 60
+check "M6 -d 60: interval 60" "60" "$(cat "$d/sleep.args" 2>/dev/null)"
+d=$(new_case m6_dbad '198.51.100.8'); run "$d" -d abc
+check "M6 -d abc: run fails" "1" "$(cat "$d/rc")"
+check "M6 -d abc: error shown" "1" "$(grep -c 'Unknown parameter abc' "$d/out")"
+d=$(new_case m6_missing '198.51.100.8'); run "$d" -c "$TMP/missing.conf"
+check "M6 -c missing file: run fails" "1" "$(cat "$d/rc")"
+check "M6 -c missing file: no update" "0" "$(updates "$d")"
 
 exit $fail
