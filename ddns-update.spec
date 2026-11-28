@@ -3,7 +3,7 @@
 
 Summary:           Client to update dynamic DNS host entries
 Name:              ddns-update
-Version:           1.5
+Version:           1.6
 Release:           1%{?dist}
 License:           GPLv2+
 %if 0%{?rhel} && 0%{?rhel} <= 6
@@ -169,7 +169,7 @@ fi
 
 
 %changelog
-* Sat Nov 28 2026 Levente Farkas <lfarkas@lfarkas.org> - 1.5-1
+* Sat Nov 28 2026 Levente Farkas <lfarkas@lfarkas.org> - 1.6-1
 - Fix the audit findings of 2026-11-28: input checks, HTTPS lookups,
   root-owned config, IPv6, logging, NetworkManager hook, run lock,
   D-Bus service restart and hardening, SysV init script

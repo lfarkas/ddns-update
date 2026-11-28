@@ -91,7 +91,9 @@ check "spec: no %clean" "0" "$(grep -c '^%clean' "$S")"
 check "spec: Group only for EL6 and older" "%if 0%{?rhel} && 0%{?rhel} <= 6" "$(grep -B1 '^Group:' "$S" | head -1)"
 check "spec: %check runs the tests" "1" "$(grep -c '^%check$' "$S")"
 check "Makefile: test target" "1" "$(grep -c '^test:' "$ROOT/Makefile" 2>/dev/null)"
-check "spec: changelog has a 1.5-1 entry" "1" "$(grep -c '^\* .* - 1\.5-1$' "$S")"
+# The newest %changelog entry is for the spec's Version, release 1.
+SPEC_VER=$(sed -n 's/^Version:[[:space:]]*//p' "$S")
+check "spec: newest changelog entry is $SPEC_VER-1" "$SPEC_VER-1" "$(sed -n '/^%changelog$/,$ { s/^\* .* - \([^ ]*\)$/\1/p; }' "$S" | head -1)"
 
 # Key-file hints: owner root:ddns-update, mode 640; never owned by the user.
 for f in README ddns-update.conf; do
