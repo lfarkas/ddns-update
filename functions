@@ -31,7 +31,9 @@ set_defaults() {
 	fi
 	[ -n "$CMD" ]    || CMD=curl
 	[ -n "$SERVER" ] || SERVER=`find_primary_dns $ZONE`
-	# Only "true" switches these on: "false" is a documented value too.
+	# Booleans are compared, never run as commands: only "true" switches
+	# on an option that is off by default, and only "false" switches off
+	# one that is on by default. Any other value keeps the default.
 	if [ "$FORCE_TCP" = true ]; then
 		TCP="-v"
 	fi
@@ -50,7 +52,7 @@ set_defaults() {
 }
 
 log() {
-	if $USE_LOGGER ; then
+	if [ "$USE_LOGGER" != false ]; then
 		logger -t ddns-update $LOGGER_OPT "$@"
 	elif [ -f "$LOGFILE" ]; then
 		echo "$@" >> $LOGFILE
@@ -62,21 +64,27 @@ log() {
 web_query() {
 	case $CMD in
 		curl)
-			[ -z "$OUT_IF" ] || OUT_PARAM="--interface $IF"
-			$USEPROXY || NOPROXY="--noproxy '*'"
-			curl $NOPROXY $OUT_PARAM -fsS "$@"
+			# Options go into "$@": a quoted '*' in a variable would reach
+			# curl with the quote characters in it.
+			[ -z "$OUT_IF" ] || set -- --interface "$IF" "$@"
+			[ "$USEPROXY" != false ] || set -- --noproxy '*' "$@"
+			curl -fsS "$@"
 			;;
 		wget*)
 			if [ "$CMD" = "wget_busybox" ]; then
-				$USEPROXY || NOPROXY="--proxy off"
+				[ "$USEPROXY" != false ] || NOPROXY="--proxy off"
 			else
 				[ -z "$OUT_IF" ] || OUT_PARAM="--bind-address `get_interface_ip`"
-				$USEPROXY || NOPROXY="--no-proxy"
+				[ "$USEPROXY" != false ] || NOPROXY="--no-proxy"
 			fi
 			wget $NOPROXY $OUT_PARAM -q -O - "$@"
 			;;
 		links)
-			$USEPROXY && links -source "$@" || no_proxy='*' links -source "$@"
+			if [ "$USEPROXY" != false ]; then
+				links -source "$@"
+			else
+				no_proxy='*' links -source "$@"
+			fi
 			;;
 		fetch)
 			fetch -q -o - "$@"
@@ -219,7 +227,7 @@ special_ip() {
 discover_ip() {
 	DNS_IP="`find_dns_ip $FQDN $SERVER`"
 	if [ -z "$NEW_IP" ]; then
-		if $EXTERNAL; then
+		if [ "$EXTERNAL" != false ]; then
 			# A failed lookup (curl -f fails on HTTP errors) must not fall
 			# back to the interface address: an empty NEW_IP is rejected.
 			NEW_IP="`get_external_ip`" || NEW_IP=
@@ -257,7 +265,7 @@ ddns_update() {
 		return 1
 	fi
 	if [ "$DNS_IP" != "$NEW_IP" ]; then
-		if ! $ALLOW_PRIVATE && special_ip "$NEW_IP"; then
+		if [ "$ALLOW_PRIVATE" != true ] && special_ip "$NEW_IP"; then
 			log "Error: Private IP address update not allowed ($NEW_IP)."
 			return 1
 		fi
