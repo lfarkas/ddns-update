@@ -11,8 +11,11 @@ dbus-monitor --system --profile \
 	"type='signal',sender='org.freedesktop.NetworkManager',path_namespace='/org/freedesktop/NetworkManager/IP4Config',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'" |
 		while read -r EVENT; do
 			# One change sends a burst of signals (one per interface and
-			# property): read them all, then run once.
-			while read -r -t 2 EVENT; do :; done
+			# property): read them all, then run once. Stop reading after
+			# 10 seconds, so that signals that never pause (a flapping
+			# link) cannot hold the update back for good.
+			END=$((SECONDS + 10))
+			while [ $SECONDS -lt $END ] && read -r -t 2 EVENT; do :; done
 			ddns-update
 		done
 

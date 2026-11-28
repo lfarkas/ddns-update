@@ -62,8 +62,10 @@ start() {
 stop() {
 	echo -n $"Stopping $prog: "
 	# Stop the whole process group: the daemon is a pipeline, so its loop
-	# and dbus-monitor are separate processes.
-	if [ -s $pid ] && kill -TERM -- -`cat $pid` 2> /dev/null; then
+	# and dbus-monitor are separate processes. If the daemon died, its PID
+	# may now lead another program's group: kill only the daemon's.
+	if [ -s $pid ] && tr '\0' ' ' 2> /dev/null < /proc/`cat $pid`/cmdline | grep -qF "$exec" &&
+		kill -TERM -- -`cat $pid` 2> /dev/null; then
 		RETVAL=0
 		success
 		rm -f $lockfile

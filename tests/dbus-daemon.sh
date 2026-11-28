@@ -6,7 +6,7 @@
 # - when dbus-monitor ends (missing, system bus restart) the daemon fails,
 #   so systemd restarts it, and its stderr is kept.
 # dbus-monitor and ddns-update are stub programs in PATH (the daemon does
-# not change PATH). Takes about 4 seconds.
+# not change PATH). Takes about 16 seconds.
 # Run from anywhere: sh tests/dbus-daemon.sh
 set -u
 
@@ -38,6 +38,11 @@ cat > "$TMP/bin/dbus-monitor" <<'EOF'
 printf '%s\n' "$@" > "$T/monitor.args"
 [ "$MODE" = fail ] && { echo "dbus-monitor: cannot connect" >&2; exit 1; }
 echo "#type timestamp serial sender destination path interface member"
+# storm: a signal every second for 12 seconds, then the end.
+if [ "$MODE" = storm ]; then
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1; echo "sig $i.0 1 :1.5 (null) /org/freedesktop/NetworkManager/IP4Config/1"; done
+	exit 0
+fi
 for i in 1 2 3 4 5 6 7 8; do echo "sig 1.$i 1 :1.5 (null) /org/freedesktop/NetworkManager/IP4Config/$i"; done
 sleep 3
 echo "sig 4.0 1 :1.5 (null) /org/freedesktop/NetworkManager/IP4Config/9"
@@ -61,6 +66,11 @@ rc=$(daemon fail)
 check "M11 dbus-monitor fails: daemon fails" "1" "$rc"
 check "M11 dbus-monitor fails: its error is kept" "1" "$(grep -c 'cannot connect' "$TMP/err")"
 check "M11 dbus-monitor fails: no run" "" "$(cat "$TMP/runs" 2>/dev/null)"
+
+# Signals that never stop for 2 seconds (a flapping link) must not hold
+# the update back for good: the drain ends after 10 seconds.
+rc=$(daemon storm)
+check "signal storm: a run during the storm and one after it" "2" "$(grep -c . "$TMP/runs" 2>/dev/null)"
 
 # The unit restarts the daemon and waits for the network (M11, L9).
 U="$ROOT/ddns-update.service"

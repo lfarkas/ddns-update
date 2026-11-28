@@ -134,7 +134,10 @@ find_dns_ip() {
 get_interface_ip() {
 	#command -v ip >/dev/null 2>&1 && IP=ip || IP=/sbin/ip
 	# Only global addresses; [^/ ]* reads IPv6 too (2001:db8::5/64).
-	ip -family $TYPE addr show $IF scope global | sed -n "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
+	# Not a temporary (privacy) or deprecated IPv6 address: it soon
+	# changes or expires, and no event runs the update then.
+	ip -family $TYPE addr show $IF scope global |
+		sed -n -e '/ temporary/d' -e '/ deprecated/d' -e "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
 }
 
 get_external_ip() {
@@ -310,8 +313,9 @@ discover_update() {
 	# One run at a time: the NetworkManager hook (root), the D-Bus service,
 	# cron and "-d" can run together, and a run that read the address
 	# before a change could send its update last. The lock is on the
-	# directory itself, so nothing is created in it.
-	if [ -d "$RUN_DIR" ] && command -v flock >/dev/null 2>&1; then
+	# directory itself, so nothing is created in it. A caller that cannot
+	# open it (it is 0750) runs unlocked: a failed exec would end the shell.
+	if [ -d "$RUN_DIR" ] && [ -r "$RUN_DIR" ] && command -v flock >/dev/null 2>&1; then
 		exec 9< "$RUN_DIR"
 		flock 9
 	fi

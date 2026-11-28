@@ -266,6 +266,24 @@ d=$(new_case m6_missing '198.51.100.8'); run "$d" -c "$TMP/missing.conf"
 check "M6 -c missing file: run fails" "1" "$(cat "$d/rc")"
 check "M6 -c missing file: no update" "0" "$(updates "$d")"
 
+# The interface address (EXTERNAL=false) is the stable IPv6 address, not a
+# temporary (privacy) or deprecated one that soon changes or expires.
+echo 'EXTERNAL=false' > "$TMP/iface.conf"
+d=$(new_case iface6 '')
+printf '%s\n' '    inet6 2001:db8::aaaa/64 scope global temporary dynamic' \
+	'    inet6 2001:db8::bbbb/64 scope global deprecated dynamic' \
+	'    inet6 2001:db8::5/64 scope global dynamic mngtmpaddr noprefixroute' > "$d/ifaddr"
+USE_IPV6=true run "$d" -c "$TMP/iface.conf"
+check "interface IPv6: stable address is sent" "1" "$(sent "$d" AAAA 2001:db8::5)"
+
+# A run directory the caller cannot open (it is 0750 ddns-update) must not
+# end the run: the update goes on without the lock. Root opens it anyway.
+chmod 000 "$TMP/run"
+d=$(new_case lockdenied '198.51.100.6'); run "$d"
+chmod 755 "$TMP/run"
+check "unreadable run dir: update is sent" "1" "$(sent "$d" A 198.51.100.6)"
+check "unreadable run dir: run succeeds" "0" "$(cat "$d/rc")"
+
 check "dig was always asked @SERVER for the FQDN and type" "" "$(cat "$TMP"/*/dig.bad 2>/dev/null)"
 
 exit $fail

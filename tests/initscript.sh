@@ -78,6 +78,16 @@ check "L7 stop: daemon ended" "no" "$(alive "$p")"
 check "L7 stop: its pipeline ended" "0" "$(pgrep -fc "$TMP/ddns-dbus-daemon.child")"
 check "L7 status: stopped" "1" "$( [ "$(init status)" != 0 ] && echo 1 || echo 0)"
 
+# A stale PID file (the daemon died) whose PID now leads another process
+# group: stop must not end that group.
+setsid sleep 300 & other=$!
+sleep 1
+echo "$other" > "$TMP/run/ddns-dbus-daemon.pid"
+init stop > /dev/null
+check "stale PID file: stop leaves another process group alone" "yes" "$(alive "$other")"
+check "stale PID file: stop removes it" "" "$(pid)"
+kill "$other" 2>/dev/null
+
 # NetworkManager alone (no network service) is enough.
 rm "$TMP/lock/network"; touch "$TMP/lock/NetworkManager"
 check "L7 NetworkManager only: start returns 0" "0" "$(init start)"
