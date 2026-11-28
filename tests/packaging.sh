@@ -41,6 +41,12 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
+		# The programs the scripts run are required (audit M11).
+		rpm -qp --nosignature --requires "$RPM" > "$TMP/requires" 2>&1
+		for r in bind-utils curl iproute util-linux; do
+			check "rpm requires $r" "1" "$(grep -c "^$r\( \|$\)" "$TMP/requires")"
+		done
+		check "rpm requires dbus-monitor's package" "1" "$(grep -c '^dbus-tools\( \|$\)\|^dbus\( \|$\)' "$TMP/requires")"
 		# The log file is a file the service user can write (audit M7).
 		check "rpm: /var/log/ddns-update.log" "-rw-r----- ddns-update ddns-update" "$(attrs /var/log/ddns-update.log)"
 		# An upgrade keeps an edited conf (noreplace) and the key files with

@@ -11,6 +11,13 @@ BuildArch:         noarch
 
 Requires(pre):     shadow-utils
 Requires:          bind-utils
+# curl: the default CMD; iproute: interface addresses; util-linux: flock.
+Requires:          curl iproute util-linux
+%if 0%{?fedora} >= 27 || 0%{?rhel} >= 8
+Requires:          dbus-tools
+%else
+Requires:          dbus
+%endif
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 BuildRequires:     systemd
 Requires(post):    systemd

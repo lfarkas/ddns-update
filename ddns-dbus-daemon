@@ -1,11 +1,22 @@
 #!/bin/bash
 
-# org.freedesktop.NetworkManager.DHCP4Config
+# Runs ddns-update when NetworkManager changes an IPv4 configuration.
 # org.freedesktop.NetworkManager.IP4Config
 # org.freedesktop.DBus.Properties
 
+# sender=: only NetworkManager's own signals; any local user can send a
+# signal on the system bus. The --profile header line gives one run at
+# start.
 dbus-monitor --system --profile \
-	"type='signal',path_namespace='/org/freedesktop/NetworkManager/IP4Config',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'" 2>/dev/null |
+	"type='signal',sender='org.freedesktop.NetworkManager',path_namespace='/org/freedesktop/NetworkManager/IP4Config',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'" |
 		while read -r EVENT; do
+			# One change sends a burst of signals (one per interface and
+			# property): read them all, then run once.
+			while read -r -t 2 EVENT; do :; done
 			ddns-update
 		done
+
+# dbus-monitor has ended (not installed, or the system bus restarted):
+# fail, so that systemd restarts the service.
+echo "ddns-dbus-daemon: dbus-monitor ended" >&2
+exit 1

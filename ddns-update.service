@@ -1,11 +1,21 @@
 [Unit]
 Description=Dynamic DNS updater service
-After=syslog.target network.target nss-lookup.target
+Wants=network-online.target
+After=network-online.target nss-lookup.target
 
 [Service]
 User=ddns-update
 Group=ddns-update
 ExecStart=/usr/bin/ddns-dbus-daemon
+# ddns-dbus-daemon fails when dbus-monitor ends (system bus restart).
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# The only file the service writes: LOGFILE, when it is set to this file.
+ReadWritePaths=-/var/log/ddns-update.log
 
 [Install]
 WantedBy=multi-user.target
