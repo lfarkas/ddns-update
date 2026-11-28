@@ -53,6 +53,14 @@ fi
 [ -z "$DAEMON_INTERVAL" ] || INTERVAL=$DAEMON_INTERVAL
 
 if $DAEMON ; then
+	# The config's INTERVAL too: sleep 0 (or no number) would repeat the
+	# lookups without a pause.
+	case $INTERVAL in
+		'' | *[!0-9]* | 0*)
+			echo "INTERVAL must be a number of seconds above 0, not '$INTERVAL'" 1>&2
+			exit 1
+			;;
+	esac
 	# A NEW_IP given by the caller is a fixed address; otherwise look the
 	# address (and the DNS record) up again on every pass.
 	FIXED_IP=$NEW_IP

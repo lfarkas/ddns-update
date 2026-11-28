@@ -266,6 +266,12 @@ check "M6 -d abc: error shown" "1" "$(grep -c 'Unknown parameter abc' "$d/out")"
 d=$(new_case m6_dzero '198.51.100.8'); run "$d" -d 0
 check "M6 -d 0: run fails" "1" "$(cat "$d/rc")"
 check "M6 -d 0: error shown" "1" "$(grep -c 'Unknown parameter 0' "$d/out")"
+# INTERVAL=0 in the config would do the same.
+echo 'INTERVAL=0' > "$TMP/zero.conf"
+d=$(new_case m6_izero '198.51.100.8'); run "$d" -d -c "$TMP/zero.conf"
+check "M6 INTERVAL=0 with -d: run fails" "1" "$(cat "$d/rc")"
+check "M6 INTERVAL=0 with -d: no pass" "0" "$(updates "$d")"
+check "M6 INTERVAL=0 with -d: error shown" "1" "$(grep -c "INTERVAL must be" "$d/out")"
 d=$(new_case m6_cempty '198.51.100.8'); run "$d" -c ""
 check "M6 -c empty name: run fails" "1" "$(cat "$d/rc")"
 check "M6 -c empty name: no update" "0" "$(updates "$d")"

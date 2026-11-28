@@ -10,8 +10,8 @@ MANUAL INSTALLATION
 1. Copy ddns-update and the functions it sources:
      install -D -m 755 ddns-update /usr/bin/ddns-update
      install -D -m 755 functions /usr/libexec/ddns-update/functions
-   Create the run-lock directory too, or runs (hook, cron, by hand) are
-   not serialized. /run is emptied at boot, so let tmpfiles recreate it:
+   Create the run-lock directory too, or root's runs (hook, cron, by hand)
+   are not serialized; runs by another user skip the lock. /run is emptied at boot, so let tmpfiles recreate it:
      install -d -m 700 /run/ddns-update
      echo 'd /run/ddns-update 0700 root root -' > /etc/tmpfiles.d/ddns-update.conf
    (EL6 has no /run and no tmpfiles: create /var/run/ddns-update instead;
@@ -69,7 +69,7 @@ It's designed to use with NetworkManager although can be used without it.
    NetworkManager. Since in this case if NetworkManager detect or trigger
    any changes it can re-run the tool so immediately update the DNS.
 
-3. And as the worse case you can run it as a system service, with systemd
+3. And as the worst case you can run it as a system service, with systemd
    (ddns-update.service) or the SysV init script (ddns-update.initscript).
    The service runs ddns-update whenever NetworkManager changes an IPv4
    configuration, so it needs NetworkManager too. It needs the package as
