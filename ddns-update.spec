@@ -1,3 +1,6 @@
+# Older rpm (EL6) has no %_rundir.
+%{!?_rundir:%global _rundir %{_localstatedir}/run}
+
 Summary:           Client to update dynamic DNS host entries
 Name:              ddns-update
 Version:           1.5
