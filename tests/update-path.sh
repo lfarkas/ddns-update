@@ -37,6 +37,8 @@ check() {
 #   curl:     prints the next line of $TMP/ips (one line per call), logs args
 #   dig:      prints the address in DNS ($TMP/dns, set by the last nsupdate)
 #   curl:     answers nothing for the hackertarget fallback
+#   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
+#   ip:       prints $TMP/ifaddr (the interface address)
 #   nsupdate: saves its input, exit code from $TMP/nsupdate.rc
 #   sleep:    ends the run after $PASSES passes of ddns-update -d
 STUBS='
@@ -44,10 +46,12 @@ curl() {
 	echo "$*" >> "$T/curl.args"
 	case "$*" in *hackertarget*) return 0 ;; esac
 	n=$(( $(cat "$T/curl.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$T/curl.n"
+	[ "$(sed -n "${n}p" "$T/ips")" != "!" ] || return 22
 	sed -n "${n}p" "$T/ips" | sed "s/\\\\n/\\
 /g"
 }
 dig() { cat "$T/dns" 2>/dev/null; }
+ip() { cat "$T/ifaddr" 2>/dev/null; }
 nsupdate() {
 	cat > "$T/ns.in.$(( $(ls "$T"/ns.in.* 2>/dev/null | wc -l) + 1 ))"
 	rc=$(cat "$T/nsupdate.rc" 2>/dev/null || echo 0)
@@ -102,6 +106,14 @@ d="$TMP/good"
 check "H2 default lookup is https://myexternalip.com/raw" "1" "$(grep -c ' https://myexternalip\.com/raw$' "$d/curl.args")"
 check "H2 no plain-http request" "0" "$(grep -c 'http://' "$d/curl.args")"
 check "H2 curl uses -fsS" "1" "$(grep -c -- '-fsS .*myexternalip' "$d/curl.args")"
+
+# H2: a failed lookup (curl -f exits 22 on an HTTP error) must not publish
+# the interface address instead (100.64/10 passes the private check).
+d=$(new_case lookupfail '!')
+echo '    inet 100.64.0.5/10 scope global eth0' > "$d/ifaddr"
+run "$d"
+check "H2 failed lookup: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+check "H2 failed lookup: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
 
 # H4: in -d mode the address is looked up again on every pass.
 d=$(new_case daemon '198.51.100.1

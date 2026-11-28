@@ -156,7 +156,13 @@ valid_ip() {
 discover_ip() {
 	DNS_IP="`find_dns_ip $FQDN $SERVER`"
 	if [ -z "$NEW_IP" ]; then
-		$EXTERNAL && NEW_IP="`get_external_ip`" || NEW_IP="`get_interface_ip`"
+		if $EXTERNAL; then
+			# A failed lookup (curl -f fails on HTTP errors) must not fall
+			# back to the interface address: an empty NEW_IP is rejected.
+			NEW_IP="`get_external_ip`" || NEW_IP=
+		else
+			NEW_IP="`get_interface_ip`"
+		fi
 	fi
 }
 
