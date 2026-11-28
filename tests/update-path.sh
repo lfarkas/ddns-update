@@ -1,0 +1,158 @@
+#!/bin/sh
+# Checks the update path of functions and ddns-update:
+# - the discovered address is validated before nsupdate sees it (no
+#   newline or other text can add nsupdate commands),
+# - the default IP lookup uses HTTPS and curl -fsS,
+# - ddns-update -d looks the address up again on every pass,
+# - a failed nsupdate is logged and does not stop ddns-update -d.
+# Run from anywhere: sh tests/update-path.sh
+set -u
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/conf"
+: > "$TMP/conf/test.zone.key"
+# Use copies: functions sources $CONF_DIR/ddns-update.conf, and ddns-update
+# sources /usr/libexec/ddns-update/functions and writes /run/ddns-update.
+sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
+sed -e "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
+	-e "s#/run/ddns-update/ddns-update.pid#$TMP/pid#" \
+	"$ROOT/ddns-update" > "$TMP/ddns-update"
+
+fail=0
+
+# $1 = case name, $2 = expected, $3 = got
+check() {
+	if [ "$3" = "$2" ]; then
+		echo "ok   $1"
+	else
+		echo "FAIL $1: expected '$2', got '$3'"
+		fail=1
+	fi
+}
+
+# Stubs are shell functions: functions puts /usr/sbin first in PATH, so
+# stub programs in PATH would not be used.
+#   curl:     prints the next line of $TMP/ips (one line per call), logs args
+#   dig:      prints the address in DNS ($TMP/dns, set by the last nsupdate)
+#   curl:     answers nothing for the hackertarget fallback
+#   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
+#   ip:       prints $TMP/ifaddr (the interface address)
+#   nsupdate: saves its input, exit code from $TMP/nsupdate.rc
+#   sleep:    ends the run after $PASSES passes of ddns-update -d
+STUBS='
+curl() {
+	echo "$*" >> "$T/curl.args"
+	case "$*" in *hackertarget*) return 0 ;; esac
+	n=$(( $(cat "$T/curl.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$T/curl.n"
+	[ "$(sed -n "${n}p" "$T/ips")" != "!" ] || return 22
+	sed -n "${n}p" "$T/ips" | sed "s/\\\\n/\\
+/g"
+}
+dig() { cat "$T/dns" 2>/dev/null; }
+ip() { cat "$T/ifaddr" 2>/dev/null; }
+nsupdate() {
+	cat > "$T/ns.in.$(( $(ls "$T"/ns.in.* 2>/dev/null | wc -l) + 1 ))"
+	rc=$(cat "$T/nsupdate.rc" 2>/dev/null || echo 0)
+	[ "$rc" != 0 ] || sed -n "s/^[[:space:]]*update add [^ ]* [^ ]* [^ ]* //p" "$T"/ns.in.* | tail -1 > "$T/dns"
+	return "$rc"
+}
+logger() { shift 2; echo "$*" >> "$T/log"; }
+chcon() { :; }
+sleep() {
+	p=$(( $(cat "$T/passes" 2>/dev/null || echo 0) + 1 )); echo $p > "$T/passes"
+	[ "$p" -lt "$PASSES" ] || exit 0
+}
+'
+
+# $1 = run dir; the rest are ddns-update arguments
+# env -i: configuration variables exported by the caller (IP_LOOKUP_URL,
+# CMD, KEY, ...) must not change the paths under test; only USE_IPV6 is
+# passed on, because the IPv6 case sets it (the caller's value is unset).
+unset USE_IPV6
+run() {
+	d="$1"; shift
+	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" \
+	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
+	sh -c "$STUBS"'
+		. "$0" "$@"
+	' "$TMP/ddns-update" "$@" > "$d/out" 2>&1
+	echo $? > "$d/rc"
+}
+
+# Each case starts with 192.0.2.250 in DNS.
+new_case() { d="$TMP/$1"; mkdir "$d"; printf '%s\n' "$2" > "$d/ips"; echo 192.0.2.250 > "$d/dns"; echo "$d"; }
+updates() { cat "$1"/ns.in.* 2>/dev/null | grep -c 'update add' ; }
+
+# H1: a lookup answer with extra lines must not reach nsupdate.
+d=$(new_case inject '203.0.113.9\nupdate add www.test.zone. 60 A 198.51.100.66')
+run "$d"
+check "H1 injected answer: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+check "H1 injected answer: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
+check "H1 injected answer: error logged" "1" "$(grep -c 'not a valid A address' "$d/log" 2>/dev/null)"
+
+for bad in '999.1.1.1' '1.2.3' '1.2.3.4 5.6.7.8' '<html>' ''; do
+	d=$(new_case "bad$(ls "$TMP" | wc -l)" "$bad")
+	run "$d"
+	check "H1 rejects '$bad'" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+done
+
+d=$(new_case good '198.51.100.7')
+run "$d"
+check "H1 valid IPv4 is sent" "1" "$(grep -c 'update add h.test.zone. 600 A 198.51.100.7$' "$d"/ns.in.1 2>/dev/null)"
+
+d=$(new_case good6 '2001:db8::7')
+USE_IPV6=true run "$d"
+check "H1 valid IPv6 is sent as AAAA" "1" "$(grep -c 'update add h.test.zone. 600 AAAA 2001:db8::7$' "$d"/ns.in.1 2>/dev/null)"
+
+# H2: default lookup URL is HTTPS and curl gets -fsS.
+d="$TMP/good"
+check "H2 default lookup is https://myexternalip.com/raw" "1" "$(grep -c ' https://myexternalip\.com/raw$' "$d/curl.args")"
+check "H2 no plain-http request" "0" "$(grep -c 'http://' "$d/curl.args")"
+check "H2 curl uses -fsS" "1" "$(grep -c -- '-fsS .*myexternalip' "$d/curl.args")"
+
+# H2: a failed lookup (curl -f exits 22 on an HTTP error) must not publish
+# the interface address instead (100.64/10 passes the private check).
+d=$(new_case lookupfail '!')
+echo '    inet 100.64.0.5/10 scope global eth0' > "$d/ifaddr"
+run "$d"
+check "H2 failed lookup: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+check "H2 failed lookup: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
+
+# H2: a failed lookup with no record in DNS (or DNS also unreachable) must
+# not end as a silent success: both addresses are empty there.
+d=$(new_case lookupfail-nodns '!')
+: > "$d/dns"
+run "$d"
+check "H2 failed lookup, empty DNS: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
+check "H2 failed lookup, empty DNS: error logged" "1" "$(grep -c 'not a valid A address' "$d/log" 2>/dev/null)"
+
+# An unchanged valid address is still a silent no-op.
+d=$(new_case unchanged '192.0.2.250')
+run "$d"
+check "unchanged address: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+check "unchanged address: run succeeds" "0" "$(cat "$d/rc")"
+
+# H4: in -d mode the address is looked up again on every pass.
+d=$(new_case daemon '198.51.100.1
+203.0.113.9')
+PASSES=2 run "$d" -d 1
+check "H4 -d: two updates" "2" "$(updates "$d")"
+check "H4 -d: second pass sends the new address" "1" "$(grep -c 'A 203.0.113.9$' "$d"/ns.in.2 2>/dev/null)"
+
+# H5: a failed nsupdate is logged and -d keeps running.
+d=$(new_case failing '198.51.100.1
+198.51.100.1')
+echo 2 > "$d/nsupdate.rc"
+PASSES=2 run "$d" -d 1
+check "H5 failure logged" "2" "$(grep -c 'Error: Updating h.test.zone. failed (RC=2)' "$d/log" 2>/dev/null)"
+check "H5 -d survives: second pass ran" "2" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+
+d=$(new_case oneshot '198.51.100.1')
+echo 2 > "$d/nsupdate.rc"
+run "$d"
+check "H5 one-shot: exit status is not 0" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
+check "H5 one-shot: failure logged" "1" "$(grep -c 'Error: Updating' "$d/log" 2>/dev/null)"
+
+exit $fail
