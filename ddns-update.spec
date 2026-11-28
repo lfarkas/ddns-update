@@ -58,12 +58,14 @@ getent passwd %{name} > /dev/null || %{_sbindir}/useradd -r -g %{name} -d / -s /
 exit 0
 
 %post
-# An upgrade keeps an edited ddns-update.conf (noreplace) with its old owner,
-# the ddns-update user. Give it to root, as on a new install (audit H3).
-conf=%{_sysconfdir}/%{name}/%{name}.conf
-if [ -f "$conf" ] && [ ! -L "$conf" ] && [ "$(stat -c %U "$conf")" = %{name} ]; then
-	chown root:%{name} "$conf" && chmod 640 "$conf" || :
-fi
+# An upgrade keeps an edited ddns-update.conf (noreplace) and the key files
+# with their old owner, the ddns-update user. Give them to root, as on a new
+# install (audit H3).
+for f in %{_sysconfdir}/%{name}/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %U "$f")" = %{name} ] || continue
+	chown root:%{name} "$f" && chmod 640 "$f" ||
+		echo "warning: could not make $f root:%{name} 0640; fix it by hand" >&2
+done
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 %if 0%{?fedora} >= 18
 	%systemd_post %{name}.service

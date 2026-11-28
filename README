@@ -15,10 +15,10 @@ MANUAL INSTALLATION
 3. Put your zone's key file into /etc/ddns-update/
    Create it with: (umask 077; tsig-keygen -a hmac-sha512 my.dynamic.com. \
                      > /etc/ddns-update/my.dynamic.com.key)
+   Without the package, first create the group: groupadd -r ddns-update
    chown root:ddns-update /etc/ddns-update/my.dynamic.com.key
    chmod 640 /etc/ddns-update/my.dynamic.com.key
-   (without the package, first create the group: groupadd -r ddns-update;
-   root owns it; the ddns-update user, which runs the service, can only
+   (root owns it; the ddns-update user, which runs the service, can only
    read it), and add the same key block to the DNS server's named.conf.
    An old dnssec-keygen K*.private file still works, but nsupdate warns
    "Use of K* file pairs for HMAC is deprecated". To convert it (the secret
@@ -39,8 +39,8 @@ MANUAL INSTALLATION
    ddns-update user must be able to read it but not change it:
      chown root:ddns-update /etc/ddns-update /etc/ddns-update/*
      chmod 750 /etc/ddns-update; chmod 640 /etc/ddns-update/*
-   The package sets this for the directory and ddns-update.conf; after an
-   upgrade from an older package, run it once for your key files too.
+   The package sets this for the directory and ddns-update.conf. On an
+   upgrade it also gives root the files there that the ddns-update user owns.
 5. If you would like to change the default behaviour edit your configuration 
    file in /etc/ddns-update/ddns-update.conf
 

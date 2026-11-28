@@ -41,11 +41,24 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
-		# An upgrade keeps an edited conf (noreplace) with its old owner and
-		# mode; %post must give it to root.
+		# An upgrade keeps an edited conf (noreplace) and the key files with
+		# their old owner; %post must give the ones the user owns to root.
+		# Run the %post loop on a temp dir, with stat/chown/chmod stubbed.
 		rpm -qp --nosignature --qf '%{POSTIN}' "$RPM" > "$TMP/post" 2>&1
-		check "rpm %post: chown kept conf to root" "1" "$(grep -c 'chown root:ddns-update "$conf" && chmod 640 "$conf"' "$TMP/post")"
-		check "rpm %post: conf path" "1" "$(grep -cx 'conf=/etc/ddns-update/ddns-update.conf' "$TMP/post")"
+		mkdir -p "$TMP/etc" "$TMP/bin"
+		sed -n '\|^for f in /etc/ddns-update/\*; do$|,/^done$/p' "$TMP/post" |
+			sed "s|/etc/ddns-update/|$TMP/etc/|" > "$TMP/post-loop"
+		: > "$TMP/etc/ddns-update.conf"; : > "$TMP/etc/my.zone.key"
+		: > "$TMP/etc/root.key"; mkdir "$TMP/etc/sub"
+		ln -s "$TMP/etc/my.zone.key" "$TMP/etc/link.key"
+		# stat stub: root.key belongs to root, everything else to ddns-update.
+		printf '#!/bin/sh\ncase "$3" in */root.key) echo root;; *) echo ddns-update;; esac\n' > "$TMP/bin/stat"
+		printf '#!/bin/sh\necho "$(basename "$0") $1 ${2##*/}" >> "%s"\n' "$TMP/calls" > "$TMP/bin/chown"
+		cp "$TMP/bin/chown" "$TMP/bin/chmod"; chmod +x "$TMP/bin/"*
+		PATH="$TMP/bin:$PATH" sh "$TMP/post-loop" > /dev/null 2>&1
+		check "rpm %post: gives user-owned files to root" \
+			"chown root:ddns-update ddns-update.conf|chmod 640 ddns-update.conf|chown root:ddns-update my.zone.key|chmod 640 my.zone.key" \
+			"$(sort -k3,3 -s "$TMP/calls" 2>/dev/null | paste -sd'|')"
 	else
 		echo "FAIL rpmbuild failed:"
 		tail -5 "$TMP/rpmbuild.log"
@@ -63,5 +76,8 @@ for f in README ddns-update.conf; do
 done
 # A manual install has no package to create the group the chown names.
 check "README: 'groupadd -r ddns-update' hint" "1" "$(grep -c 'groupadd -r ddns-update' "$ROOT/README")"
+# ... and it must come before the first chown that names the group.
+first() { grep -n "$1" "$ROOT/README" | head -1 | cut -d: -f1; }
+check "README: groupadd before chown root:ddns-update" "1" "$( [ "$(first 'groupadd -r ddns-update')" -lt "$(first 'chown root:ddns-update')" ] 2>/dev/null && echo 1 || echo 0)"
 
 exit $fail
