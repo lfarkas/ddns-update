@@ -115,9 +115,9 @@ check "H2 no plain-http request" "0" "$(grep -c 'http://' "$d/curl.args")"
 check "H2 curl uses -fsS" "1" "$(grep -c -- '-fsS .*myexternalip' "$d/curl.args")"
 
 # H2: a failed lookup (curl -f exits 22 on an HTTP error) must not publish
-# the interface address instead (100.64/10 passes the private check).
+# the interface address instead (a public address passes the private check).
 d=$(new_case lookupfail '!')
-echo '    inet 100.64.0.5/10 scope global eth0' > "$d/ifaddr"
+echo '    inet 198.51.100.5/24 scope global eth0' > "$d/ifaddr"
 run "$d"
 check "H2 failed lookup: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
 check "H2 failed lookup: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
