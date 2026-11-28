@@ -26,20 +26,25 @@ check() {
 # settings. env -i: the caller's environment cannot change the result.
 # HOST, ZONE and SERVER are set, so sourcing sends no DNS query. Stubs are
 # shell functions (functions puts /usr/sbin first in PATH):
-#   curl, wget: write one argument per line to $T/<name>.args
+#   curl, wget: write one argument per line to $T/<name>.args; curl
+#               prints $T/curl.out if it exists, else 198.51.100.1
 #   logger:     appends its arguments to $T/logger
-#   dig, ip:    print nothing (no record, no interface address)
+#   dig, ip:    write their arguments to $T/<name>.args; ip prints
+#               $T/ip.out if it exists; dig prints nothing (no record)
 #   yes, no:    print "ran yes" / "ran no" (a setting run as a command)
 fn() {
 	code=$1; shift
 	rm -f "$TMP"/*.args "$TMP/logger"
 	env -i PATH="$PATH" HOST=h ZONE=test.zone SERVER=127.0.0.1 T="$TMP" "$@" \
 		timeout 10 sh -c '
-		curl() { printf "%s\n" "$@" > "$T/curl.args"; echo 198.51.100.1; }
+		curl() {
+			printf "%s\n" "$@" > "$T/curl.args"
+			cat "$T/curl.out" 2>/dev/null || echo 198.51.100.1
+		}
 		wget() { printf "%s\n" "$@" > "$T/wget.args"; echo 198.51.100.1; }
 		logger() { echo "$*" >> "$T/logger"; }
-		dig() { :; }
-		ip() { :; }
+		dig() { printf "%s\n" "$@" > "$T/dig.args"; }
+		ip() { printf "%s\n" "$@" > "$T/ip.args"; cat "$T/ip.out" 2>/dev/null; }
 		yes() { echo "ran yes"; }
 		no() { echo "ran no"; return 1; }
 		. "$0"
@@ -66,5 +71,34 @@ fn 'log hello' USE_LOGGER=no > /dev/null
 check "L3 USE_LOGGER=no: logger used" "-t ddns-update hello" "$(cat "$TMP/logger" 2>/dev/null)"
 out=$(fn 'NEW_IP=10.0.0.1; DNS_IP=; ALLOW_PRIVATE=true; send_update() { echo sent; }; ddns_update' )
 check "L3 ALLOW_PRIVATE=true: private address sent" "sent" "$out"
+
+# M5: the DNS record is looked up with the record type in use.
+fn 'find_dns_ip h.test.zone. 127.0.0.1' USE_IPV6=true > /dev/null
+check "M5 IPv6: dig asks for AAAA" "1" "$(grep -cx AAAA "$TMP/dig.args" 2>/dev/null)"
+fn 'find_dns_ip h.test.zone. 127.0.0.1' > /dev/null
+check "M5 IPv4: dig asks for A" "1" "$(grep -cx A "$TMP/dig.args" 2>/dev/null)"
+
+# M5: interface addresses: IPv6 is read whole, only global ones are used.
+printf '%s\n' '2: eth0: <UP> mtu 1500' \
+	'    inet6 2001:db8::5/64 scope global dynamic noprefixroute' > "$TMP/ip.out"
+check "M5 IPv6 interface address" "2001:db8::5" "$(fn get_interface_ip USE_IPV6=true IF=eth0)"
+check "M5 ip asks for global addresses" "1" "$(paste -sd' ' "$TMP/ip.args" | grep -c 'scope global$')"
+printf '%s\n' '2: eth0: <UP> mtu 1500' \
+	'    inet 198.51.100.5/24 brd 198.51.100.255 scope global eth0' > "$TMP/ip.out"
+check "M5 IPv4 interface address" "198.51.100.5" "$(fn get_interface_ip IF=eth0)"
+rm "$TMP/ip.out"
+
+# L6: no third-party DNS lookup unless WEB_DNS_LOOKUP=true.
+fn 'find_dns_ip h.test.zone. 127.0.0.1; find_primary_dns test.zone' > /dev/null
+check "L6 default: no web DNS lookup" "" "$(args curl)"
+
+# The web lookup answers "TYPE : value" lines (api.hackertarget.com).
+printf '%s\n' 'A : 198.51.100.9' 'AAAA : 2001:db8::9' 'NS : ns2.test.zone.' \
+	'SOA : ns1.test.zone. hostmaster.test.zone. 2026112801 10800 3600 604800 3600' > "$TMP/curl.out"
+check "L6 web lookup, A record" "198.51.100.9" "$(fn 'find_dns_ip h.test.zone. 127.0.0.1' WEB_DNS_LOOKUP=true)"
+check "L6 web lookup uses https" "1" "$(args curl | grep -c ' https://api.hackertarget.com/')"
+check "L6 web lookup, AAAA record" "2001:db8::9" "$(fn 'find_dns_ip h.test.zone. 127.0.0.1' WEB_DNS_LOOKUP=true USE_IPV6=true)"
+check "L6 web lookup, SOA primary" "ns1.test.zone." "$(fn 'find_primary_dns test.zone' WEB_DNS_LOOKUP=true)"
+rm "$TMP/curl.out"
 
 exit $fail

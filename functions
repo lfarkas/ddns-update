@@ -47,6 +47,7 @@ set_defaults() {
 	[ -n "$USEPROXY" ]      || USEPROXY=true
 	[ -n "$IP_LOOKUP_URL" ] || IP_LOOKUP_URL="https://myexternalip.com/raw"
 	[ -n "$ALLOW_PRIVATE" ] || ALLOW_PRIVATE=false
+	[ -n "$WEB_DNS_LOOKUP" ] || WEB_DNS_LOOKUP=false
 	[ -n "$USE_LOGGER" ]	|| USE_LOGGER=true
 	[ -z "$LOGFILE" ]	|| LOGGER_OPT="-f $LOGFILE"
 }
@@ -103,8 +104,9 @@ find_primary_dns() {
 	elif `command -v nslookup >/dev/null 2>&1` ; then
 		result=`nslookup -type=soa -nosearch $1 2>/dev/null | grep origin | tr -d '[:space:]' | cut -d= -f2`
 	fi
-	if [ -z "$result" ]; then
-		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | grep SOA | awk '{ print $5 }'`
+	if [ -z "$result" ] && [ "$WEB_DNS_LOOKUP" = true ]; then
+		# Answer lines: "TYPE : value".
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk '$1 == "SOA" && $2 == ":" { print $3 }'`
 	fi
 	echo $result
 }
@@ -114,20 +116,22 @@ find_dns_ip() {
 	local server
 	if `command -v dig >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="@$2"
-		result=`dig $server $1 +nocmd +nosearch +noall +answer +short | grep -v '^;' | tail -1`
+		result=`dig $server $1 $RRTYPE +nocmd +nosearch +noall +answer +short | grep -v '^;' | tail -1`
 	elif `command -v nslookup >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="$2"
-		result=`nslookup -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
+		result=`nslookup -type=$RRTYPE -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
 	fi
-	if [ -z "$result" ]; then
-		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk '{ print $5 }' | tail -1`
+	if [ -z "$result" ] && [ "$WEB_DNS_LOOKUP" = true ]; then
+		# Answer lines: "TYPE : value".
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk -v t="$RRTYPE" '$1 == t && $2 == ":" { print $3 }' | tail -1`
 	fi
 	echo $result
 }
 
 get_interface_ip() {
 	#command -v ip >/dev/null 2>&1 && IP=ip || IP=/sbin/ip
-	ip -family $TYPE addr show $IF | grep $TYPE | sed "s/.*$TYPE \([0-9.]*\).*/\1/" | head -1
+	# Only global addresses; [^/ ]* reads IPv6 too (2001:db8::5/64).
+	ip -family $TYPE addr show $IF scope global | sed -n "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
 }
 
 get_external_ip() {
