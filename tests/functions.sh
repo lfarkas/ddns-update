@@ -54,9 +54,17 @@ args() { paste -sd' ' "$TMP/$1.args" 2>/dev/null; }
 
 # M1: USEPROXY=false must reach curl as --noproxy *, without quote marks.
 fn 'web_query https://ip.test/' USEPROXY=false > /dev/null
-check "M1 USEPROXY=false: curl --noproxy *" "-fsS --noproxy * https://ip.test/" "$(args curl)"
+check "M1 USEPROXY=false: curl --noproxy *" "-fsS --max-time 15 --noproxy * https://ip.test/" "$(args curl)"
 fn 'web_query https://ip.test/' > /dev/null
-check "M1 USEPROXY empty: proxy used" "-fsS https://ip.test/" "$(args curl)"
+check "M1 USEPROXY empty: proxy used" "-fsS --max-time 15 https://ip.test/" "$(args curl)"
+
+# M8: network calls have time limits (the NetworkManager hook waits).
+fn 'web_query https://ip.test/' > /dev/null
+check "M8 curl has a time limit" "1" "$(args curl | grep -c -- '--max-time 15')"
+fn 'web_query https://ip.test/' CMD=wget > /dev/null
+check "M8 wget has a time limit" "1" "$(args wget | grep -c -- '-T 15')"
+fn 'find_dns_ip h.test.zone. 127.0.0.1' > /dev/null
+check "M8 dig has a time limit" "1" "$(args dig | grep -c '+time=3 +tries=2')"
 
 # L3: a boolean setting must never be run as a command, and a value other
 # than true/false keeps the default (yes would run "yes" forever).
@@ -64,9 +72,9 @@ out=$(fn 'NEW_IP=10.0.0.1; DNS_IP=; ddns_update || echo "rc=$?"' ALLOW_PRIVATE=y
 check "L3 ALLOW_PRIVATE=yes: private address still refused" "rc=1" "$out"
 check "L3 ALLOW_PRIVATE=yes: refusal logged" "1" "$(grep -c 'Private IP address update not allowed' "$TMP/logger" 2>/dev/null)"
 check "L3 EXTERNAL=no: not run" "198.51.100.1" "$(fn 'discover_ip; echo "$NEW_IP"' EXTERNAL=no)"
-check "L3 EXTERNAL=no: external lookup used" "-fsS https://myexternalip.com/raw" "$(args curl)"
+check "L3 EXTERNAL=no: external lookup used" "-fsS --max-time 15 https://myexternalip.com/raw" "$(args curl)"
 fn 'web_query https://ip.test/' USEPROXY=no > /dev/null
-check "L3 USEPROXY=no: proxy used" "-fsS https://ip.test/" "$(args curl)"
+check "L3 USEPROXY=no: proxy used" "-fsS --max-time 15 https://ip.test/" "$(args curl)"
 fn 'log hello' USE_LOGGER=no > /dev/null
 check "L3 USE_LOGGER=no: logger used" "-t ddns-update hello" "$(cat "$TMP/logger" 2>/dev/null)"
 out=$(fn 'NEW_IP=10.0.0.1; DNS_IP=; ALLOW_PRIVATE=true; send_update() { echo sent; }; ddns_update' )

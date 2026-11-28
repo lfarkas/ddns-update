@@ -53,14 +53,15 @@ wget_args() {
 		web_query https://ip.test/
 	' "$TMP/functions" 2>&1
 }
-check "web_query CMD=wget_busybox under dash" "--proxy off -q -O - https://ip.test/" \
+check "web_query CMD=wget_busybox under dash" "--proxy off -T 15 -q -O - https://ip.test/" \
 	"$(wget_args wget_busybox)"
-check "web_query CMD=wget under dash" "--no-proxy -q -O - https://ip.test/" \
+check "web_query CMD=wget under dash" "--no-proxy -T 15 -q -O - https://ip.test/" \
 	"$(wget_args wget)"
 
 # The hook's functions stub: IF is the configured interface.
 cat > "$TMP/hook-functions" <<'EOF'
 IF=eth0
+OUT_IF=eth0
 logger() { :; }
 discover_update() { echo "update $IF"; }
 EOF

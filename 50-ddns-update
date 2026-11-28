@@ -4,18 +4,21 @@ export LC_ALL=C
 
 [ $# -eq 2 ] || exit 0
 
+# Only these events can change the address. Check them before functions
+# is sourced: sourcing may look the zone's DNS server up.
+case "$2" in
+	up|vpn-up|dhcp4-change) ;;
+	*) exit 0 ;;
+esac
+
 PATH=/usr/sbin:/sbin:$PATH
 
 . /usr/libexec/ddns-update/functions
 
-# Run the right scripts
-case "$2" in
-    up|vpn-up|dhcp4-change)
-    	if [ "$1" = "$IF" ]; then
-            logger -s "ddns-update NetworkManager-dispatcher up $IF"
-            discover_update
-	    fi
-    ;;
-esac
+# OUT_IF is the configured IF; empty means any interface.
+[ -z "$OUT_IF" ] || [ "$1" = "$OUT_IF" ] || exit 0
+
+logger -s "ddns-update NetworkManager-dispatcher $2 $1"
+discover_update
 
 exit 0

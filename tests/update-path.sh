@@ -15,7 +15,9 @@ mkdir "$TMP/conf"
 : > "$TMP/conf/test.zone.key"
 # Use copies: functions sources $CONF_DIR/ddns-update.conf, and ddns-update
 # sources /usr/libexec/ddns-update/functions and writes /run/ddns-update.
-sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
+mkdir "$TMP/run"
+sed -e "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" -e "s#^RUN_DIR=.*#RUN_DIR=$TMP/run#" \
+	"$ROOT/functions" > "$TMP/functions"
 sed "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
 	"$ROOT/ddns-update" > "$TMP/ddns-update"
 
@@ -38,7 +40,9 @@ check() {
 #   curl:     answers nothing for the hackertarget fallback
 #   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
 #   ip:       prints $TMP/ifaddr (the interface address)
-#   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc
+#   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc;
+#             takes $NS_DELAY seconds, notes in $T/overlap a call made
+#             while another one runs
 #   sleep:    logs its argument, ends the run after $PASSES passes of
 #             ddns-update -d
 STUBS='
@@ -54,9 +58,13 @@ dig() { cat "$T/dns" 2>/dev/null; }
 ip() { cat "$T/ifaddr" 2>/dev/null; }
 nsupdate() {
 	echo "$*" >> "$T/ns.args"
+	[ ! -e "$T/ns.busy" ] || echo overlap >> "$T/overlap"
+	: > "$T/ns.busy"
+	[ -z "${NS_DELAY:-}" ] || command sleep "$NS_DELAY"
 	cat > "$T/ns.in.$(( $(ls "$T"/ns.in.* 2>/dev/null | wc -l) + 1 ))"
 	rc=$(cat "$T/nsupdate.rc" 2>/dev/null || echo 0)
 	[ "$rc" != 0 ] || sed -n "s/^[[:space:]]*update add [^ ]* [^ ]* [^ ]* //p" "$T"/ns.in.* | tail -1 > "$T/dns"
+	rm -f "$T/ns.busy"
 	return "$rc"
 }
 logger() { shift 2; echo "$*" >> "$T/log"; }
@@ -77,7 +85,7 @@ unset USE_IPV6 FORCE_TCP ALLOW_PRIVATE
 run() {
 	d="$1"; shift
 	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" FORCE_TCP="${FORCE_TCP:-}" \
-	ALLOW_PRIVATE="${ALLOW_PRIVATE:-}" \
+	ALLOW_PRIVATE="${ALLOW_PRIVATE:-}" NS_DELAY="${NS_DELAY:-}" \
 	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 	sh -c "$STUBS"'
 		. "$0" "$@"
@@ -224,6 +232,14 @@ check "M4 FORCE_TCP=false: nsupdate ran" "1" "$(grep -c . "$d/ns.args" 2>/dev/nu
 check "M4 FORCE_TCP=false: no -v" "0" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
 d=$(new_case m4_tcptrue '198.51.100.9'); FORCE_TCP=true run "$d"
 check "M4 FORCE_TCP=true: -v" "1" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
+
+# M9: two runs at the same time (hook, service, cron): the second waits
+# for the first, then finds the new address in DNS and sends nothing.
+d=$(new_case m9 '198.51.100.4'); echo 198.51.100.4 >> "$d/ips"
+NS_DELAY=1 run "$d" & NS_DELAY=1 run "$d"; wait
+check "M9 parallel runs: no overlapping nsupdate" "0" "$(grep -c . "$d/overlap" 2>/dev/null || echo 0)"
+# ns.args is appended to; two racing calls would both write ns.in.1.
+check "M9 parallel runs: one nsupdate call" "1" "$(grep -c . "$d/ns.args" 2>/dev/null)"
 
 # M6: the arguments are read before the config is sourced, so -c works,
 # and -d takes the next argument as its interval only if it is a number.
