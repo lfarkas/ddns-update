@@ -41,6 +41,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
+		# The log file is a file the service user can write (audit M7).
+		check "rpm: /var/log/ddns-update.log" "-rw-r----- ddns-update ddns-update" "$(attrs /var/log/ddns-update.log)"
 		# An upgrade keeps an edited conf (noreplace) and the key files with
 		# their old owner; %post must give the ones the user owns to root.
 		# Run the %post loop on a temp dir, with stat/chown/chmod stubbed.

@@ -66,6 +66,10 @@ for f in %{_sysconfdir}/%{name}/*; do
 	chown root:%{name} "$f" && chmod 640 "$f" ||
 		echo "warning: could not make $f root:%{name} 0640; fix it by hand" >&2
 done
+# The log file is %ghost (not in the package): create it, so the service
+# user can write it when LOGFILE names it.
+[ -e %{_localstatedir}/log/%{name}.log ] ||
+	install -m 640 -o %{name} -g %{name} /dev/null %{_localstatedir}/log/%{name}.log || :
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 %if 0%{?fedora} >= 18
 	%systemd_post %{name}.service
@@ -141,7 +145,7 @@ fi
 %{_bindir}/*
 %{_libexecdir}/%{name}/functions
 %attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/
-%ghost %attr(0755,%{name},%{name}) %dir %{_localstatedir}/log/%{name}.log
+%ghost %attr(0640,%{name},%{name}) %{_localstatedir}/log/%{name}.log
 
 
 %changelog

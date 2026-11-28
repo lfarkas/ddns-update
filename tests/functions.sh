@@ -72,6 +72,20 @@ check "L3 USE_LOGGER=no: logger used" "-t ddns-update hello" "$(cat "$TMP/logger
 out=$(fn 'NEW_IP=10.0.0.1; DNS_IP=; ALLOW_PRIVATE=true; send_update() { echo sent; }; ddns_update' )
 check "L3 ALLOW_PRIVATE=true: private address sent" "sent" "$out"
 
+# M7: LOGFILE is appended to; logger never gets -f (it means "read the
+# messages from FILE", and fails when FILE is missing).
+fn 'log hello' LOGFILE="$TMP/log/ddns.log" > /dev/null
+check "M7 LOGFILE: logger without -f" "-t ddns-update hello" "$(cat "$TMP/logger" 2>/dev/null)"
+mkdir "$TMP/log"
+fn 'log hello' LOGFILE="$TMP/log/ddns.log" > /dev/null
+check "M7 LOGFILE: message in the file" "1" "$(grep -c ' hello$' "$TMP/log/ddns.log" 2>/dev/null)"
+rm -f "$TMP/log/ddns.log"
+fn 'log hello' USE_LOGGER=false LOGFILE="$TMP/log/ddns.log" > /dev/null
+check "M7 USE_LOGGER=false: file created" "1" "$(grep -c ' hello$' "$TMP/log/ddns.log" 2>/dev/null)"
+check "M7 USE_LOGGER=false: no logger" "" "$(cat "$TMP/logger" 2>/dev/null)"
+check "M7 unwritable LOGFILE: run goes on" "after" "$(fn 'log hello; echo after' LOGFILE="$TMP/nodir/ddns.log" 2>/dev/null | tail -1)"
+check "M7 no logger, no LOGFILE: stdout" "hello" "$(fn 'log hello' USE_LOGGER=false)"
+
 # M5: the DNS record is looked up with the record type in use.
 fn 'find_dns_ip h.test.zone. 127.0.0.1' USE_IPV6=true > /dev/null
 check "M5 IPv6: dig asks for AAAA" "1" "$(grep -cx AAAA "$TMP/dig.args" 2>/dev/null)"

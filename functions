@@ -50,15 +50,14 @@ set_defaults() {
 	[ -n "$ALLOW_PRIVATE" ] || ALLOW_PRIVATE=false
 	[ -n "$WEB_DNS_LOOKUP" ] || WEB_DNS_LOOKUP=false
 	[ -n "$USE_LOGGER" ]	|| USE_LOGGER=true
-	[ -z "$LOGFILE" ]	|| LOGGER_OPT="-f $LOGFILE"
 }
 
 log() {
-	if [ "$USE_LOGGER" != false ]; then
-		logger -t ddns-update $LOGGER_OPT "$@"
-	elif [ -f "$LOGFILE" ]; then
-		echo "$@" >> $LOGFILE
-	else
+	[ "$USE_LOGGER" = false ] || logger -t ddns-update "$@"
+	if [ -n "$LOGFILE" ]; then
+		# A log file that cannot be written must not stop the update.
+		echo "`date '+%Y-%m-%d %H:%M:%S'` $*" >> "$LOGFILE" || echo "$*" 1>&2
+	elif [ "$USE_LOGGER" = false ]; then
 		echo "$@"
 	fi
 }
