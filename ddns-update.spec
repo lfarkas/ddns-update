@@ -128,8 +128,8 @@ fi
 %{_sysconfdir}/NetworkManager/dispatcher.d/50-%{name}
 %endif
 
-%attr(700,%{name},%{name}) %dir %{_sysconfdir}/%{name}
-%attr(644,%{name},%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
+%attr(750,root,%{name}) %dir %{_sysconfdir}/%{name}
+%attr(640,root,%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
 %{_bindir}/*
 %{_libexecdir}/%{name}/functions
 %attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/
