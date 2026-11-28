@@ -5,7 +5,7 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || exit 1
 URLS="$TMP/urls"
 trap 'rm -rf "$TMP"' EXIT
 # functions sources $CONF_DIR/ddns-update.conf when it exists; point
