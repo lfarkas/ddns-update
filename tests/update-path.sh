@@ -115,6 +115,20 @@ run "$d"
 check "H2 failed lookup: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
 check "H2 failed lookup: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
 
+# H2: a failed lookup with no record in DNS (or DNS also unreachable) must
+# not end as a silent success: both addresses are empty there.
+d=$(new_case lookupfail-nodns '!')
+: > "$d/dns"
+run "$d"
+check "H2 failed lookup, empty DNS: run fails" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
+check "H2 failed lookup, empty DNS: error logged" "1" "$(grep -c 'not a valid A address' "$d/log" 2>/dev/null)"
+
+# An unchanged valid address is still a silent no-op.
+d=$(new_case unchanged '192.0.2.250')
+run "$d"
+check "unchanged address: no nsupdate call" "0" "$(ls "$d"/ns.in.* 2>/dev/null | wc -l)"
+check "unchanged address: run succeeds" "0" "$(cat "$d/rc")"
+
 # H4: in -d mode the address is looked up again on every pass.
 d=$(new_case daemon '198.51.100.1
 203.0.113.9')

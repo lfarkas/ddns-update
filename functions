@@ -186,12 +186,14 @@ send_update()
 
 ddns_update() {
 	RC=0
+	# Check before the comparison: a failed lookup (empty NEW_IP) must not
+	# pass as "no change" when DNS_IP is empty too.
+	if ! valid_ip "$NEW_IP" "$RRTYPE"; then
+		# Do not log the value: it may hold several lines.
+		log "Error: Discovered address is not a valid $RRTYPE address, update skipped."
+		return 1
+	fi
 	if [ "$DNS_IP" != "$NEW_IP" ]; then
-		if ! valid_ip "$NEW_IP" "$RRTYPE"; then
-			# Do not log the value: it may hold several lines.
-			log "Error: Discovered address is not a valid $RRTYPE address, update skipped."
-			return 1
-		fi
 		if ! $ALLOW_PRIVATE ; then
 			case "$NEW_IP" in
 				10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.*)
