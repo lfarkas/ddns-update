@@ -5,6 +5,11 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+# functions sources $CONF_DIR/ddns-update.conf when it exists; point
+# CONF_DIR at an empty temp dir so a host config cannot change the result.
+sed "s#^CONF_DIR=.*#CONF_DIR=$TMP#" "$ROOT/functions" > "$TMP/functions"
 fail=0
 
 # $1 = case name, $2 = expected, $3 = got
@@ -17,12 +22,12 @@ check() {
 	fi
 }
 
-# dig and web_query are replaced by shell functions: functions puts
-# /usr/sbin first in PATH, so a stub dig in PATH would not be used, and
-# web_query would otherwise query the network.
+# dig is replaced by a shell function: functions puts /usr/sbin first in
+# PATH, so a stub dig in PATH would not be used. CMD=true makes the
+# web_query fallback print nothing instead of querying the network.
 # DIG_ANSWER=no makes dig print only timeout lines, as when every try fails.
 run() {
-	DIG_ANSWER="$1" HOST=h ZONE=test.zone KEY=/x/k \
+	DIG_ANSWER="$1" HOST=h ZONE=test.zone KEY=/x/k CMD=true \
 	sh -c '
 		dig() {
 			echo ";; communications error to 10.0.0.1#53: timed out"
@@ -33,10 +38,9 @@ run() {
 				*) echo "192.0.2.7" ;;
 			esac
 		}
-		web_query() { :; }
 		. "$1" || exit 1
 		printf "%s|%s" "$SERVER" "$(find_dns_ip h.test.zone. "$SERVER")"
-	' sh "$ROOT/functions"
+	' sh "$TMP/functions"
 }
 
 out=$(run yes)
