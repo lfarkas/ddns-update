@@ -93,7 +93,7 @@ find_primary_dns() {
 		result=`nslookup -type=soa -nosearch $1 2>/dev/null | grep origin | tr -d '[:space:]' | cut -d= -f2`
 	fi
 	if [ -z "$result" ]; then
-		result=`web_query "http://api.hackertarget.com/dnslookup/?q=$1" | grep SOA | awk '{ print $5 }'`
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | grep SOA | awk '{ print $5 }'`
 	fi
 	echo $result
 }
@@ -109,7 +109,7 @@ find_dns_ip() {
 		result=`nslookup -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
 	fi
 	if [ -z "$result" ]; then
-		result=`web_query "http://api.hackertarget.com/dnslookup/?q=$1" | awk '{ print $5 }' | tail -1`
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk '{ print $5 }' | tail -1`
 	fi
 	echo $result
 }
