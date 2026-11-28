@@ -74,6 +74,9 @@ for f in README ddns-update.conf; do
 	check "$f: 'chown root:ddns-update' hint" "1" "$( [ "$(grep -c 'chown root:ddns-update' "$ROOT/$f")" -ge 1 ] && echo 1 || echo 0)"
 	check "$f: 'chmod 640' hint" "1" "$( [ "$(grep -c 'chmod 640' "$ROOT/$f")" -ge 1 ] && echo 1 || echo 0)"
 done
+# chmod 640 on a glob would also hit a subdirectory (e.g. keys/) and drop
+# its x bit, so the service could no longer reach a key in it.
+check "README: no 'chmod 640 /etc/ddns-update/*' hint" "0" "$(grep -c 'chmod 640 /etc/ddns-update/\*' "$ROOT/README")"
 # A manual install has no package to create the group the chown names.
 check "README: 'groupadd -r ddns-update' hint" "1" "$(grep -c 'groupadd -r ddns-update' "$ROOT/README")"
 # ... and it must come before the first chown that names the group.

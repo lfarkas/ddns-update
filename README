@@ -38,7 +38,8 @@ MANUAL INSTALLATION
    Root runs this config (NetworkManager dispatcher, cron), so the
    ddns-update user must be able to read it but not change it:
      chown root:ddns-update /etc/ddns-update /etc/ddns-update/*
-     chmod 750 /etc/ddns-update; chmod 640 /etc/ddns-update/*
+     chmod 750 /etc/ddns-update
+     find /etc/ddns-update -maxdepth 1 -type f -exec chmod 640 {} +
    The package sets this for the directory and ddns-update.conf. On an
    upgrade it also gives root the files there that the ddns-update user owns.
 5. If you would like to change the default behaviour edit your configuration 
