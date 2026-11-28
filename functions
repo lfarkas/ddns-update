@@ -180,7 +180,7 @@ ipv6_hex() {
 		if ((i && fill < 1) || (!i && fill != 0)) exit
 		out = ""
 		for (k = 1; k <= nh; k++) { if (h[k] == "" || length(h[k]) > 4) exit; out = out pad(h[k]) }
-		for (k = 1; i && k <= fill; k++) out = out "0000"
+		for (k = 1; k <= fill; k++) out = out "0000"
 		for (k = 1; k <= nt; k++) { if (t[k] == "" || length(t[k]) > 4) exit; out = out pad(t[k]) }
 		print out
 	}'
@@ -201,18 +201,14 @@ special_ip() {
 					return 0 ;;
 			esac
 			;;
-		*)
-			# valid_ip has already checked the format, so prefixes are enough.
-			case "$1" in
-				10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.* | \
-				100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
-				127.* | 169.254.* | 0.* | \
-				22[4-9].* | 23[0-9].* | 24[0-9].* | 25[0-5].*)
-					# RFC1918, CGNAT 100.64/10, loopback, link-local 169.254/16,
-					# 0/8, multicast 224/4, reserved 240/4 (incl. broadcast).
-					return 0 ;;
-			esac
-			;;
+		# valid_ip has already checked the format, so prefixes are enough.
+		10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.* | \
+		100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
+		127.* | 169.254.* | 0.* | \
+		22[4-9].* | 23[0-9].* | 24[0-9].* | 25[0-5].*)
+			# RFC1918, CGNAT 100.64/10, loopback, link-local 169.254/16,
+			# 0/8, multicast 224/4, reserved 240/4 (incl. broadcast).
+			return 0 ;;
 	esac
 	return 1
 }
