@@ -7,7 +7,7 @@ export LC_ALL=C
 # Only these events can change the address. Check them before functions
 # is sourced: sourcing may look the zone's DNS server up.
 case "$2" in
-	up|vpn-up|dhcp4-change) ;;
+	up|vpn-up|dhcp4-change|dhcp6-change) ;;
 	*) exit 0 ;;
 esac
 

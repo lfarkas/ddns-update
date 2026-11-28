@@ -50,6 +50,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		done
 		check "rpm requires dbus-monitor's package" "1" "$(grep -c '^dbus-tools\( \|$\)\|^dbus\( \|$\)' "$TMP/requires")"
 		# The log file is a file the service user can write (audit M7).
+		# Only root and the service user may open (and so flock) the run lock.
+		check "rpm: /run/ddns-update" "drwxr-x--- ddns-update ddns-update" "$(attrs /run/ddns-update)"
 		check "rpm: /var/log/ddns-update.log" "-rw-r----- ddns-update ddns-update" "$(attrs /var/log/ddns-update.log)"
 		# An upgrade keeps an edited conf (noreplace) and the key files with
 		# their old owner; %post must give the ones the user owns to root.
@@ -77,6 +79,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
 else
 	echo "skip rpm checks: rpmbuild is not installed"
 fi
+
+check "tmpfiles: run lock directory is 0750" "1" "$(grep -c '^d /run/ddns-update 0750 ddns-update ddns-update' "$ROOT/tmpfiles-ddns-update.conf")"
 
 # L8: spec tags and sections.
 S="$ROOT/ddns-update.spec"

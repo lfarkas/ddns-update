@@ -162,7 +162,9 @@ fi
 %{_bindir}/*
 %dir %{_libexecdir}/%{name}
 %{_libexecdir}/%{name}/functions
-%attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/
+# 0750: any user who can open the directory can flock it (the run lock)
+# and so block every update.
+%attr(0750,%{name},%{name}) %dir %{_rundir}/%{name}/
 %ghost %attr(0640,%{name},%{name}) %{_localstatedir}/log/%{name}.log
 
 

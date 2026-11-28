@@ -46,5 +46,7 @@ check "M8 IF empty: any interface updates" "sourced update" "$(hook "" enp3s0 up
 check "M8 IF empty: vpn-up updates" "sourced update" "$(hook "" tun0 vpn-up)"
 check "M8 IF=eth0: other interface does not update" "sourced" "$(hook eth0 enp3s0 up)"
 check "M8 IF=eth0: eth0 dhcp4-change updates" "sourced update" "$(hook eth0 eth0 dhcp4-change)"
+# A new DHCPv6 lease can change the address that USE_IPV6=true publishes.
+check "M8 IF=eth0: eth0 dhcp6-change updates" "sourced update" "$(hook eth0 eth0 dhcp6-change)"
 
 exit $fail
