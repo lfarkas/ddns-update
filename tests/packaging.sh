@@ -41,6 +41,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
+		# L8: no stray directory; the package owns its libexec directory.
+		check "rpm: owns /usr/libexec/ddns-update" "drwxr-xr-x root root" "$(attrs /usr/libexec/ddns-update)"
 		# The programs the scripts run are required (audit M11).
 		rpm -qp --nosignature --requires "$RPM" > "$TMP/requires" 2>&1
 		for r in bind-utils curl iproute util-linux; do
@@ -75,6 +77,15 @@ if command -v rpmbuild >/dev/null 2>&1; then
 else
 	echo "skip rpm checks: rpmbuild is not installed"
 fi
+
+# L8: spec tags and sections.
+S="$ROOT/ddns-update.spec"
+check "spec: Source0 is the GitHub archive" "1" "$(grep -c '^Source0: *https://github.com/lfarkas/%{name}/archive/%{version}/%{name}-%{version}.tar.gz$' "$S")"
+check "spec: no stray lfarkas directory" "0" "$(grep -c '%{name}/lfarkas' "$S")"
+check "spec: no BuildRoot" "0" "$(grep -c '^BuildRoot:' "$S")"
+check "spec: no %clean" "0" "$(grep -c '^%clean' "$S")"
+check "spec: Group only for EL6 and older" "%if 0%{?rhel} && 0%{?rhel} <= 6" "$(grep -B1 '^Group:' "$S" | head -1)"
+check "spec: changelog has a 1.5-1 entry" "1" "$(grep -c '^\* .* - 1\.5-1$' "$S")"
 
 # Key-file hints: owner root:ddns-update, mode 640; never owned by the user.
 for f in README ddns-update.conf; do

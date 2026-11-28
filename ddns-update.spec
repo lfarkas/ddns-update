@@ -1,4 +1,4 @@
-# Older rpm (EL6) has no %_rundir.
+# Older rpm (EL6) does not define the _rundir macro.
 %{!?_rundir:%global _rundir %{_localstatedir}/run}
 
 Summary:           Client to update dynamic DNS host entries
@@ -6,9 +6,11 @@ Name:              ddns-update
 Version:           1.5
 Release:           1%{?dist}
 License:           GPLv2+
+%if 0%{?rhel} && 0%{?rhel} <= 6
 Group:             System Environment/Daemons
+%endif
 URL:               https://github.com/lfarkas/%{name}
-Source0:           https://github.com/lfarkas/%{name}/releases/%{name}-%{version}.tar.gz
+Source0:           https://github.com/lfarkas/%{name}/archive/%{version}/%{name}-%{version}.tar.gz
 
 BuildArch:         noarch
 
@@ -31,7 +33,6 @@ Requires(post):    /sbin/chkconfig
 Requires(preun):   /sbin/service, /sbin/chkconfig
 Requires(postun):  /sbin/service
 %endif
-BuildRoot:         %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 
 %description
 ddns-update is a shell client used to update dynamic DNS entries with nsupdate
@@ -55,11 +56,9 @@ install -D -p -m 644 tmpfiles-ddns-update.conf $RPM_BUILD_ROOT%{_tmpfilesdir}/%{
 %else
 install -D -p -m 755 %{name}.initscript $RPM_BUILD_ROOT%{_sysconfdir}/rc.d/init.d/%{name}
 %endif
-mkdir -p $RPM_BUILD_ROOT%{_rundir}/%{name}/lfarkas
-
-
-%clean
-rm -rf $RPM_BUILD_ROOT
+mkdir -p $RPM_BUILD_ROOT%{_rundir}/%{name}
+# The log file is a ghost, created at install; older rpm needs it here.
+install -D -p -m 640 /dev/null $RPM_BUILD_ROOT%{_localstatedir}/log/%{name}.log
 
 
 %pre
@@ -153,11 +152,16 @@ fi
 %attr(750,root,%{name}) %dir %{_sysconfdir}/%{name}
 %attr(640,root,%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
 %{_bindir}/*
+%dir %{_libexecdir}/%{name}
 %{_libexecdir}/%{name}/functions
 %attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/
 %ghost %attr(0640,%{name},%{name}) %{_localstatedir}/log/%{name}.log
 
 
 %changelog
+* Sat Nov 28 2026 Levente Farkas <lfarkas@lfarkas.org> - 1.5-1
+- Fix the audit findings of 2026-11-28: input checks, HTTPS lookups,
+  root-owned config, IPv6, logging, NetworkManager hook, run lock,
+  D-Bus service restart and hardening, SysV init script
 * Sat Oct 29 2016 Levente Farkas <lfarkas@lfarkas.org>
 - initial release
