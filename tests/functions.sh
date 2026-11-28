@@ -8,7 +8,11 @@ TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/conf"
 # functions sources $CONF_DIR/ddns-update.conf; use an empty temp dir.
-sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
+# The host name is read from $TMP/hostname instead of the kernel.
+sed -e "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" \
+	-e "s#/proc/sys/kernel/hostname#$TMP/hostname#g" \
+	"$ROOT/functions" > "$TMP/functions"
+echo h.test.zone > "$TMP/hostname"
 
 fail=0
 
@@ -29,6 +33,7 @@ check() {
 #   curl, wget: write one argument per line to $T/<name>.args; curl
 #               prints $T/curl.out if it exists, else 198.51.100.1
 #   logger:     appends its arguments to $T/logger
+#   nsupdate:   prints its arguments, reads its input
 #   dig, ip:    write their arguments to $T/<name>.args; ip prints
 #               $T/ip.out if it exists; dig prints nothing (no record)
 #   yes, no:    print "ran yes" / "ran no" (a setting run as a command)
@@ -43,6 +48,7 @@ fn() {
 		}
 		wget() { printf "%s\n" "$@" > "$T/wget.args"; echo 198.51.100.1; }
 		logger() { echo "$*" >> "$T/logger"; }
+		nsupdate() { echo "nsupdate $*"; cat > /dev/null; }
 		dig() { printf "%s\n" "$@" > "$T/dig.args"; }
 		ip() { printf "%s\n" "$@" > "$T/ip.args"; cat "$T/ip.out" 2>/dev/null; }
 		yes() { echo "ran yes"; }
@@ -122,5 +128,25 @@ check "L6 web lookup uses https" "1" "$(args curl | grep -c ' https://api.hacker
 check "L6 web lookup, AAAA record" "2001:db8::9" "$(fn 'find_dns_ip h.test.zone. 127.0.0.1' WEB_DNS_LOOKUP=true USE_IPV6=true)"
 check "L6 web lookup, SOA primary" "ns1.test.zone." "$(fn 'find_primary_dns test.zone' WEB_DNS_LOOKUP=true)"
 rm "$TMP/curl.out"
+
+# L1: several legacy K*.private files (after a key rollover) are named
+# as the problem; one file is used.
+touch "$TMP/conf/Ktest.zone.+165+00001.private"
+check "L1 one K* file is used" "nsupdate -t 30 -k $TMP/conf/Ktest.zone.+165+00001.private" \
+	"$(fn 'NEW_IP=198.51.100.1; send_update' | grep '^nsupdate')"
+touch "$TMP/conf/Ktest.zone.+165+00002.private"
+check "L1 two K* files: fails" "rc=1" "$(fn 'NEW_IP=198.51.100.1; send_update || echo "rc=$?"' | tail -1)"
+check "L1 two K* files: reason logged" "1" "$(grep -c 'Several key files match' "$TMP/logger" 2>/dev/null)"
+rm "$TMP/conf"/K*
+
+# L2: a host name with no dot gives no zone (not ZONE=<host name>), and
+# the update is refused with a clear error.
+echo myhost > "$TMP/hostname"
+check "L2 no dot: HOST" "myhost" "$(fn 'echo "$HOST"' HOST= ZONE=)"
+check "L2 no dot: ZONE empty" "" "$(fn 'echo "$ZONE"' HOST= ZONE=)"
+check "L2 no dot: update refused" "rc=1" "$(fn 'NEW_IP=198.51.100.1; send_update() { echo sent; }; ddns_update || echo "rc=$?"' HOST= ZONE=)"
+check "L2 no dot: reason logged" "1" "$(grep -c 'No zone' "$TMP/logger" 2>/dev/null)"
+echo myhost.example.org > "$TMP/hostname"
+check "L2 FQDN host name: ZONE" "example.org" "$(fn 'echo "$ZONE"' HOST= ZONE=)"
 
 exit $fail

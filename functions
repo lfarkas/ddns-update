@@ -23,7 +23,8 @@ set_defaults() {
 	# ZONE=$(expr `cat /proc/sys/kernel/hostname` : '[^.][^.]*\.\(.*\)')
 	# ZONE=$(sed -n 's/[^.]*\.//p' < /proc/sys/kernel/hostname)
 	[ -n "$HOST" ]   || HOST=`cut -d. -f1 < /proc/sys/kernel/hostname`
-	[ -n "$ZONE" ]   || ZONE=`cut -d. -f2- < /proc/sys/kernel/hostname`
+	# -s: a host name with no dot gives no zone (ddns_update refuses it).
+	[ -n "$ZONE" ]   || ZONE=`cut -s -d. -f2- < /proc/sys/kernel/hostname`
 	FQDN="$HOST.$ZONE."
 
 	[ -n "$TTL" ]    || TTL=600
@@ -33,7 +34,7 @@ set_defaults() {
 		[ -f "$CONF_DIR/$ZONE.key" ] && KEY="$CONF_DIR/$ZONE.key" || KEY="$CONF_DIR/K$ZONE.*.private"
 	fi
 	[ -n "$CMD" ]    || CMD=curl
-	[ -n "$SERVER" ] || SERVER=`find_primary_dns $ZONE`
+	[ -n "$SERVER" ] || [ -z "$ZONE" ] || SERVER=`find_primary_dns $ZONE`
 	# Booleans are compared, never run as commands: only "true" switches
 	# on an option that is off by default, and only "false" switches off
 	# one that is on by default. Any other value keeps the default.
@@ -245,10 +246,22 @@ discover_ip() {
 
 send_update()
 {
-	if [ -f $KEY ]; then
-		command -v chcon >/dev/null 2>&1 && chcon -t dnssec_t $KEY >/dev/null 2>&1 ||:
+	local _key
+	# KEY may be the legacy K$ZONE.*.private pattern: expand it once, and
+	# refuse when several files match (after a key rollover).
+	case "$KEY" in
+		*[*?[]*) set -- $KEY ;;
+		*) set -- "$KEY" ;;
+	esac
+	if [ $# -gt 1 ]; then
+		log "Error: Several key files match $KEY; set KEY in $CONF to one of them."
+		return 1
+	fi
+	_key=$1
+	if [ -f "$_key" ]; then
+		command -v chcon >/dev/null 2>&1 && chcon -t dnssec_t "$_key" >/dev/null 2>&1 ||:
 		log "Send update to $SERVER host: $FQDN from: $DNS_IP to: $NEW_IP ttl: $TTL"
-		nsupdate $TCP -t 30 -k $KEY <<-EOF
+		nsupdate $TCP -t 30 -k "$_key" <<-EOF
 			server $SERVER
 			zone $ZONE
 			update delete $FQDN $RRTYPE
@@ -263,6 +276,10 @@ send_update()
 
 ddns_update() {
 	RC=0
+	if [ -z "$ZONE" ]; then
+		log "Error: No zone: the host name has no domain part; set ZONE in $CONF."
+		return 1
+	fi
 	# Check before the comparison: a failed lookup (empty NEW_IP) must not
 	# pass as "no change" when DNS_IP is empty too.
 	if ! valid_ip "$NEW_IP" "$RRTYPE"; then
