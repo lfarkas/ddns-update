@@ -37,6 +37,8 @@ check() {
 # stub programs in PATH would not be used.
 #   curl:     prints the next line of $TMP/ips (one line per call), logs args
 #   dig:      prints the address in DNS ($TMP/dns, set by the last nsupdate)
+#             when asked @SERVER for the FQDN and the record type in use;
+#             logs any other query to $T/dig.bad
 #   curl:     answers nothing for the hackertarget fallback
 #   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
 #   ip:       prints $TMP/ifaddr (the interface address)
@@ -54,7 +56,13 @@ curl() {
 	sed -n "${n}p" "$T/ips" | sed "s/\\\\n/\\
 /g"
 }
-dig() { cat "$T/dns" 2>/dev/null; }
+dig() {
+	t=A; [ "${USE_IPV6:-}" != true ] || t=AAAA
+	case " $* " in
+		*" @127.0.0.1 h.test.zone. $t "*) cat "$T/dns" 2>/dev/null ;;
+		*) echo "$*" >> "$T/dig.bad" ;;
+	esac
+}
 ip() { cat "$T/ifaddr" 2>/dev/null; }
 nsupdate() {
 	echo "$*" >> "$T/ns.args"
@@ -257,5 +265,7 @@ check "M6 -d abc: error shown" "1" "$(grep -c 'Unknown parameter abc' "$d/out")"
 d=$(new_case m6_missing '198.51.100.8'); run "$d" -c "$TMP/missing.conf"
 check "M6 -c missing file: run fails" "1" "$(cat "$d/rc")"
 check "M6 -c missing file: no update" "0" "$(updates "$d")"
+
+check "dig was always asked @SERVER for the FQDN and type" "" "$(cat "$TMP"/*/dig.bad 2>/dev/null)"
 
 exit $fail

@@ -41,7 +41,7 @@ ZONE=test.zone
 SERVER=127.0.0.1
 EOF
 check "functions loads its conf under dash" "h test.zone 127.0.0.1 rc=0" \
-	"$(dash -c '. "$0"; echo "$HOST $ZONE $SERVER rc=$?"' "$TMP/functions" 2>&1)"
+	"$(env -i PATH="$PATH" dash -c '. "$0"; echo "$HOST $ZONE $SERVER rc=$?"' "$TMP/functions" 2>&1)"
 rm "$TMP/conf/ddns-update.conf"
 
 # $1 = CMD; prints the wget arguments web_query uses (USEPROXY=false).
@@ -66,8 +66,8 @@ logger() { :; }
 discover_update() { echo "update $IF"; }
 EOF
 check "hook updates for the configured interface under dash" "update eth0" \
-	"$(dash -e "$TMP/50-ddns-update" eth0 up 2>&1)"
+	"$(env -i PATH="$PATH" dash -e "$TMP/50-ddns-update" eth0 up 2>&1)"
 check "hook ignores another interface under dash" "" \
-	"$(dash -e "$TMP/50-ddns-update" wlan0 up 2>&1)"
+	"$(env -i PATH="$PATH" dash -e "$TMP/50-ddns-update" wlan0 up 2>&1)"
 
 exit $fail

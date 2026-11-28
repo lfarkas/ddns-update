@@ -85,6 +85,8 @@ check "spec: no stray lfarkas directory" "0" "$(grep -c '%{name}/lfarkas' "$S")"
 check "spec: no BuildRoot" "0" "$(grep -c '^BuildRoot:' "$S")"
 check "spec: no %clean" "0" "$(grep -c '^%clean' "$S")"
 check "spec: Group only for EL6 and older" "%if 0%{?rhel} && 0%{?rhel} <= 6" "$(grep -B1 '^Group:' "$S" | head -1)"
+check "spec: %check runs the tests" "1" "$(grep -c '^%check$' "$S")"
+check "Makefile: test target" "1" "$(grep -c '^test:' "$ROOT/Makefile" 2>/dev/null)"
 check "spec: changelog has a 1.5-1 entry" "1" "$(grep -c '^\* .* - 1\.5-1$' "$S")"
 
 # Key-file hints: owner root:ddns-update, mode 640; never owned by the user.

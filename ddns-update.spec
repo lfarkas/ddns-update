@@ -13,6 +13,8 @@ URL:               https://github.com/lfarkas/%{name}
 Source0:           https://github.com/lfarkas/%{name}/archive/%{version}/%{name}-%{version}.tar.gz
 
 BuildArch:         noarch
+# %check: flock (run lock) and setsid (init script test).
+BuildRequires:     util-linux
 
 Requires(pre):     shadow-utils
 Requires:          bind-utils
@@ -43,6 +45,12 @@ and dynamic updates, optimized updates and sending update status to syslog or lo
 %setup -q
 
 %build
+
+%check
+# tests/packaging.sh builds this package itself; run the others.
+for t in tests/*.sh; do
+	[ "$t" = tests/packaging.sh ] || sh "$t" || exit 1
+done
 
 %install
 install -D -p -m 755 ddns-update $RPM_BUILD_ROOT%{_bindir}/ddns-update

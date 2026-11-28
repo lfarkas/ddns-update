@@ -30,8 +30,8 @@ check() {
 # DIG_ANSWER=no makes dig print only timeout lines, as when every try fails.
 # $2 = WEB_DNS_LOOKUP (the web fallback is used only when it is true).
 run() {
-	DIG_ANSWER="$1" WEB_DNS_LOOKUP="$2" HOST=h ZONE=test.zone KEY=/x/k \
-	CMD=record URLS="$URLS" sh -c '
+	env -i PATH="$PATH" DIG_ANSWER="$1" WEB_DNS_LOOKUP="$2" HOST=h \
+	ZONE=test.zone KEY=/x/k CMD=record URLS="$URLS" sh -c '
 		record() { echo "$1" >> "$URLS"; }
 		dig() {
 			echo ";; communications error to 10.0.0.1#53: timed out"
