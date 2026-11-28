@@ -24,7 +24,11 @@ set_defaults() {
 	FQDN="$HOST.$ZONE."
 
 	[ -n "$TTL" ]    || TTL=600
-	[ -n "$KEY" ]    || KEY="$CONF_DIR/K$ZONE.*.private"
+	if [ -z "$KEY" ]; then
+		# Prefer a tsig-keygen key file; the legacy dnssec-keygen K* pair
+		# still works, but nsupdate warns that it is deprecated.
+		[ -f "$CONF_DIR/$ZONE.key" ] && KEY="$CONF_DIR/$ZONE.key" || KEY="$CONF_DIR/K$ZONE.*.private"
+	fi
 	[ -n "$CMD" ]    || CMD=curl
 	[ -n "$SERVER" ] || SERVER=`find_primary_dns $ZONE`
 	[ ! $FORCE_TCP ] || TCP="-v"
