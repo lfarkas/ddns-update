@@ -15,6 +15,8 @@ MANUAL INSTALLATION
 3. Put your zone's key file into /etc/ddns-update/
    Create it with: tsig-keygen -a hmac-sha512 my.dynamic.com. \
                      > /etc/ddns-update/my.dynamic.com.key
+   chown ddns-update: /etc/ddns-update/my.dynamic.com.key
+   chmod 600 /etc/ddns-update/my.dynamic.com.key
    and add the same key block to the DNS server's named.conf.
    An old dnssec-keygen K*.private file still works, but nsupdate warns
    "Use of K* file pairs for HMAC is deprecated". To convert it (the secret
