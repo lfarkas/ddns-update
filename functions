@@ -88,7 +88,7 @@ web_query() {
 find_primary_dns() {
 	local result
 	if `command -v dig >/dev/null 2>&1` ; then
-		result=`dig +nocmd +nosearch +noall +answer +short soa $1 | cut -d' ' -f1`
+		result=`dig +nocmd +nosearch +noall +answer +short soa $1 | grep -v '^;' | cut -d' ' -f1`
 	elif `command -v nslookup >/dev/null 2>&1` ; then
 		result=`nslookup -type=soa -nosearch $1 2>/dev/null | grep origin | tr -d '[:space:]' | cut -d= -f2`
 	fi
@@ -103,7 +103,7 @@ find_dns_ip() {
 	local server
 	if `command -v dig >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="@$2"
-		result=`dig $server $1 +nocmd +nosearch +noall +answer +short | tail -1`
+		result=`dig $server $1 +nocmd +nosearch +noall +answer +short | grep -v '^;' | tail -1`
 	elif `command -v nslookup >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="$2"
 		result=`nslookup -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
