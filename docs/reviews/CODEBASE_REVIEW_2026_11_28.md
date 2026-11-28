@@ -7,7 +7,7 @@
 | Date | 2026-11-28 |
 | Mode | full |
 | Prior review | none (first report in `docs/reviews/`) |
-| Resolution | H1, H2, H4, H5 and M2 fixed in PR #6 (merged as `70eb8b4`); the rest are open |
+| Resolution | H1, H2, H4, H5 and M2 fixed in PR #6 (merged as `70eb8b4`); H3 fixed in PR #7 (merged as `b8dd0a6`); the rest are open |
 
 ## Executive summary
 
@@ -57,7 +57,7 @@ Side effect during the audit: the packaging agent's first sandbox run was not fu
 |---|---|---|---|---|
 | H1 | High | functions:129, 138-144 | Unvalidated `NEW_IP` is put into the nsupdate input; a newline injects extra signed `update` commands | Fixed (PR #6) |
 | H2 | High | functions:43, ddns-update.conf:91-98 | Default external-IP lookup (and every documented alternative) uses plain HTTP | Fixed (PR #6) |
-| H3 | High | ddns-update.spec:131-132, 50-ddns-update:9, functions:10, functions:136 | Config dir and file are owned by the `ddns-update` service user, but root sources them (dispatcher, cron); root also runs `chcon` on a `KEY` path the user controls | Open |
+| H3 | High | ddns-update.spec:131-132, 50-ddns-update:9, functions:10, functions:136 | Config dir and file are owned by the `ddns-update` service user, but root sources them (dispatcher, cron); root also runs `chcon` on a `KEY` path the user controls | Fixed (PR #7) |
 | H4 | High | functions:128, ddns-update:29-32 | `-d` daemon finds `NEW_IP` once and never again, so it reverts correct updates made by other runs | Fixed (PR #6) |
 | H5 | High | functions:3, 164-172, 147, 157 | Under `set -e` a failed `nsupdate` exits right away: the error log never runs and the `-d` daemon dies | Fixed (PR #6) |
 | M1 | Medium | functions:63-64 [SAST] | `USEPROXY=false` does not disable the proxy (`'*'` passed to curl with literal quotes) | Open |
