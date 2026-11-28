@@ -25,10 +25,12 @@ MANUAL INSTALLATION
    key: 157=hmac-md5, 163=hmac-sha256, 165=hmac-sha512):
      cd /etc/ddns-update
      K=Kmy.dynamic.com.+165+12345.private   # your exact K*.private file
+     ALG=hmac-sha512                         # must match the +NNN+ in $K
      SECRET=$(sed -n 's/^Key: //p' "$K") && [ -n "$SECRET" ] &&
-     (umask 077; printf 'key "%s." {\n\talgorithm hmac-sha512;\n\tsecret "%s";\n};\n' \
-       my.dynamic.com "$SECRET" > my.dynamic.com.key)
-     chmod 600 my.dynamic.com.key; chown ddns-update: my.dynamic.com.key
+     (umask 077; printf 'key "%s." {\n\talgorithm %s;\n\tsecret "%s";\n};\n' \
+       my.dynamic.com "$ALG" "$SECRET" > my.dynamic.com.key)
+     chmod 600 my.dynamic.com.key
+     chown ddns-update: my.dynamic.com.key   # only if run as ddns-update
    If KEY= in ddns-update.conf names the K* file, empty it or point it at
    the new .key file, otherwise the old file is still used.
 4. Copy ddns-update.conf into /etc/ddns-update/
