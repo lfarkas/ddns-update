@@ -41,6 +41,18 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
+		# L8: no stray directory; the package owns its libexec directory.
+		check "rpm: owns /usr/libexec/ddns-update" "drwxr-xr-x root root" "$(attrs /usr/libexec/ddns-update)"
+		# The programs the scripts run are required (audit M11).
+		rpm -qp --nosignature --requires "$RPM" > "$TMP/requires" 2>&1
+		for r in bind-utils curl iproute util-linux; do
+			check "rpm requires $r" "1" "$(grep -c "^$r\( \|$\)" "$TMP/requires")"
+		done
+		check "rpm requires dbus-monitor's package" "1" "$(grep -c '^dbus-tools\( \|$\)\|^dbus\( \|$\)' "$TMP/requires")"
+		# The log file is a file the service user can write (audit M7).
+		# Only root and the service user may open (and so flock) the run lock.
+		check "rpm: /run/ddns-update" "drwxr-x--- ddns-update ddns-update" "$(attrs /run/ddns-update)"
+		check "rpm: /var/log/ddns-update.log" "-rw-r----- ddns-update ddns-update" "$(attrs /var/log/ddns-update.log)"
 		# An upgrade keeps an edited conf (noreplace) and the key files with
 		# their old owner; %post must give the ones the user owns to root.
 		# Run the %post loop on a temp dir, with stat/chown/chmod stubbed.
@@ -68,6 +80,19 @@ else
 	echo "skip rpm checks: rpmbuild is not installed"
 fi
 
+check "tmpfiles: run lock directory is 0750" "1" "$(grep -c '^d /run/ddns-update 0750 ddns-update ddns-update' "$ROOT/tmpfiles-ddns-update.conf")"
+
+# L8: spec tags and sections.
+S="$ROOT/ddns-update.spec"
+check "spec: Source0 is the GitHub archive" "1" "$(grep -c '^Source0: *https://github.com/lfarkas/%{name}/archive/%{version}/%{name}-%{version}.tar.gz$' "$S")"
+check "spec: no stray lfarkas directory" "0" "$(grep -c '%{name}/lfarkas' "$S")"
+check "spec: no BuildRoot" "0" "$(grep -c '^BuildRoot:' "$S")"
+check "spec: no %clean" "0" "$(grep -c '^%clean' "$S")"
+check "spec: Group only for EL6 and older" "%if 0%{?rhel} && 0%{?rhel} <= 6" "$(grep -B1 '^Group:' "$S" | head -1)"
+check "spec: %check runs the tests" "1" "$(grep -c '^%check$' "$S")"
+check "Makefile: test target" "1" "$(grep -c '^test:' "$ROOT/Makefile" 2>/dev/null)"
+check "spec: changelog has a 1.5-1 entry" "1" "$(grep -c '^\* .* - 1\.5-1$' "$S")"
+
 # Key-file hints: owner root:ddns-update, mode 640; never owned by the user.
 for f in README ddns-update.conf; do
 	check "$f: no 'chown ddns-update:' hint" "0" "$(grep -c 'chown ddns-update:' "$ROOT/$f")"
@@ -77,6 +102,18 @@ done
 # chmod 640 on a glob would also hit a subdirectory (e.g. keys/) and drop
 # its x bit, so the service could no longer reach a key in it.
 check "README: no 'chmod 640 /etc/ddns-update/*' hint" "0" "$(grep -c 'chmod 640 /etc/ddns-update/\*' "$ROOT/README")"
+# M12: the manual install puts functions and the hook where the scripts
+# look for them; ddns-update itself is not the hook (it rejects the
+# hook's arguments).
+check "README: installs functions" "1" "$(grep -c 'functions /usr/libexec/ddns-update/functions' "$ROOT/README")"
+check "README: installs 50-ddns-update as the hook" "1" "$(grep -c '50-ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update' "$ROOT/README")"
+check "README: ddns-update is not linked as the hook" "0" "$(grep -c 'ln .*/usr/bin/ddns-update /etc/NetworkManager' "$ROOT/README")"
+# L10: no docs drift.
+check "README: no docker image (no Dockerfile here)" "0" "$(grep -c 'docker run' "$ROOT/README")"
+check "README: unit and init script are not in sample/" "0" "$(grep -c 'from the sample directory' "$ROOT/README")"
+check "README: cron text matches the 5-minute sample" "0" "$(grep -c 'once a month\|twice a month' "$ROOT/README")"
+check "conf: IF explains the hook" "1" "$(grep -c 'NetworkManager hook' "$ROOT/ddns-update.conf")"
+
 # A manual install has no package to create the group the chown names.
 check "README: 'groupadd -r ddns-update' hint" "1" "$(grep -c 'groupadd -r ddns-update' "$ROOT/README")"
 # ... and it must come before the first chown that names the group.

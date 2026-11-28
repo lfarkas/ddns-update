@@ -1,16 +1,30 @@
+# Older rpm (EL6) does not define the _rundir macro.
+%{!?_rundir:%global _rundir %{_localstatedir}/run}
+
 Summary:           Client to update dynamic DNS host entries
 Name:              ddns-update
 Version:           1.5
 Release:           1%{?dist}
 License:           GPLv2+
+%if 0%{?rhel} && 0%{?rhel} <= 6
 Group:             System Environment/Daemons
+%endif
 URL:               https://github.com/lfarkas/%{name}
-Source0:           https://github.com/lfarkas/%{name}/releases/%{name}-%{version}.tar.gz
+Source0:           https://github.com/lfarkas/%{name}/archive/%{version}/%{name}-%{version}.tar.gz
 
 BuildArch:         noarch
+# %check: flock (run lock) and setsid (init script test).
+BuildRequires:     util-linux
 
 Requires(pre):     shadow-utils
 Requires:          bind-utils
+# curl: the default CMD; iproute: interface addresses; util-linux: flock.
+Requires:          curl iproute util-linux
+%if 0%{?fedora} >= 27 || 0%{?rhel} >= 8
+Requires:          dbus-tools
+%else
+Requires:          dbus
+%endif
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 BuildRequires:     systemd
 Requires(post):    systemd
@@ -21,7 +35,6 @@ Requires(post):    /sbin/chkconfig
 Requires(preun):   /sbin/service, /sbin/chkconfig
 Requires(postun):  /sbin/service
 %endif
-BuildRoot:         %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 
 %description
 ddns-update is a shell client used to update dynamic DNS entries with nsupdate
@@ -32,6 +45,12 @@ and dynamic updates, optimized updates and sending update status to syslog or lo
 %setup -q
 
 %build
+
+%check
+# tests/packaging.sh builds this package itself; run the others.
+for t in tests/*.sh; do
+	[ "$t" = tests/packaging.sh ] || sh "$t" || exit 1
+done
 
 %install
 install -D -p -m 755 ddns-update $RPM_BUILD_ROOT%{_bindir}/ddns-update
@@ -45,11 +64,9 @@ install -D -p -m 644 tmpfiles-ddns-update.conf $RPM_BUILD_ROOT%{_tmpfilesdir}/%{
 %else
 install -D -p -m 755 %{name}.initscript $RPM_BUILD_ROOT%{_sysconfdir}/rc.d/init.d/%{name}
 %endif
-mkdir -p $RPM_BUILD_ROOT%{_rundir}/%{name}/lfarkas
-
-
-%clean
-rm -rf $RPM_BUILD_ROOT
+mkdir -p $RPM_BUILD_ROOT%{_rundir}/%{name}
+# The log file is a ghost, created at install; older rpm needs it here.
+install -D -p -m 640 /dev/null $RPM_BUILD_ROOT%{_localstatedir}/log/%{name}.log
 
 
 %pre
@@ -66,6 +83,10 @@ for f in %{_sysconfdir}/%{name}/*; do
 	chown root:%{name} "$f" && chmod 640 "$f" ||
 		echo "warning: could not make $f root:%{name} 0640; fix it by hand" >&2
 done
+# The log file is %ghost (not in the package): create it, so the service
+# user can write it when LOGFILE names it.
+[ -e %{_localstatedir}/log/%{name}.log ] ||
+	install -m 640 -o %{name} -g %{name} /dev/null %{_localstatedir}/log/%{name}.log || :
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 %if 0%{?fedora} >= 18
 	%systemd_post %{name}.service
@@ -139,11 +160,18 @@ fi
 %attr(750,root,%{name}) %dir %{_sysconfdir}/%{name}
 %attr(640,root,%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
 %{_bindir}/*
+%dir %{_libexecdir}/%{name}
 %{_libexecdir}/%{name}/functions
-%attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/
-%ghost %attr(0755,%{name},%{name}) %dir %{_localstatedir}/log/%{name}.log
+# 0750: any user who can open the directory can flock it (the run lock)
+# and so block every update.
+%attr(0750,%{name},%{name}) %dir %{_rundir}/%{name}/
+%ghost %attr(0640,%{name},%{name}) %{_localstatedir}/log/%{name}.log
 
 
 %changelog
+* Sat Nov 28 2026 Levente Farkas <lfarkas@lfarkas.org> - 1.5-1
+- Fix the audit findings of 2026-11-28: input checks, HTTPS lookups,
+  root-owned config, IPv6, logging, NetworkManager hook, run lock,
+  D-Bus service restart and hardening, SysV init script
 * Sat Oct 29 2016 Levente Farkas <lfarkas@lfarkas.org>
 - initial release

@@ -5,9 +5,12 @@ set -e
 PATH=/usr/sbin:/sbin:$PATH
 
 CONF_DIR=/etc/ddns-update
-CONF=$CONF_DIR/ddns-update.conf
+# Locked during each run (see discover_update).
+RUN_DIR=/var/run/ddns-update
+# ddns-update -c sets CONF before it sources this file.
+[ -n "$CONF" ] || CONF=$CONF_DIR/ddns-update.conf
 
-[ ! -f "$CONF" ] || source "$CONF"
+[ ! -f "$CONF" ] || . "$CONF"
 
 set_defaults() {
 	[ -n "$INTERVAL" ] || INTERVAL=300
@@ -20,7 +23,8 @@ set_defaults() {
 	# ZONE=$(expr `cat /proc/sys/kernel/hostname` : '[^.][^.]*\.\(.*\)')
 	# ZONE=$(sed -n 's/[^.]*\.//p' < /proc/sys/kernel/hostname)
 	[ -n "$HOST" ]   || HOST=`cut -d. -f1 < /proc/sys/kernel/hostname`
-	[ -n "$ZONE" ]   || ZONE=`cut -d. -f2- < /proc/sys/kernel/hostname`
+	# -s: a host name with no dot gives no zone (discover_update refuses it).
+	[ -n "$ZONE" ]   || ZONE=`cut -s -d. -f2- < /proc/sys/kernel/hostname`
 	FQDN="$HOST.$ZONE."
 
 	[ -n "$TTL" ]    || TTL=600
@@ -30,8 +34,10 @@ set_defaults() {
 		[ -f "$CONF_DIR/$ZONE.key" ] && KEY="$CONF_DIR/$ZONE.key" || KEY="$CONF_DIR/K$ZONE.*.private"
 	fi
 	[ -n "$CMD" ]    || CMD=curl
-	[ -n "$SERVER" ] || SERVER=`find_primary_dns $ZONE`
-	# Only "true" switches these on: "false" is a documented value too.
+	[ -n "$SERVER" ] || [ -z "$ZONE" ] || SERVER=`find_primary_dns $ZONE`
+	# Booleans are compared, never run as commands: only "true" switches
+	# on an option that is off by default, and only "false" switches off
+	# one that is on by default. Any other value keeps the default.
 	if [ "$FORCE_TCP" = true ]; then
 		TCP="-v"
 	fi
@@ -45,16 +51,16 @@ set_defaults() {
 	[ -n "$USEPROXY" ]      || USEPROXY=true
 	[ -n "$IP_LOOKUP_URL" ] || IP_LOOKUP_URL="https://myexternalip.com/raw"
 	[ -n "$ALLOW_PRIVATE" ] || ALLOW_PRIVATE=false
+	[ -n "$WEB_DNS_LOOKUP" ] || WEB_DNS_LOOKUP=false
 	[ -n "$USE_LOGGER" ]	|| USE_LOGGER=true
-	[ -z "$LOGFILE" ]	|| LOGGER_OPT="-f $LOGFILE"
 }
 
 log() {
-	if $USE_LOGGER ; then
-		logger -t ddns-update $LOGGER_OPT "$@"
-	elif [ -f "$LOGFILE" ]; then
-		echo "$@" >> $LOGFILE
-	else
+	[ "$USE_LOGGER" = false ] || logger -t ddns-update "$@"
+	if [ -n "$LOGFILE" ]; then
+		# A log file that cannot be written must not stop the update.
+		echo "`date '+%Y-%m-%d %H:%M:%S'` $*" >> "$LOGFILE" || echo "$*" 1>&2
+	elif [ "$USE_LOGGER" = false ]; then
 		echo "$@"
 	fi
 }
@@ -62,21 +68,28 @@ log() {
 web_query() {
 	case $CMD in
 		curl)
-			[ -z "$OUT_IF" ] || OUT_PARAM="--interface $IF"
-			$USEPROXY || NOPROXY="--noproxy '*'"
-			curl $NOPROXY $OUT_PARAM -fsS "$@"
+			# Options go into "$@": a quoted '*' in a variable would reach
+			# curl with the quote characters in it.
+			[ -z "$OUT_IF" ] || set -- --interface "$IF" "$@"
+			[ "$USEPROXY" != false ] || set -- --noproxy '*' "$@"
+			curl -fsS --max-time 15 "$@"
 			;;
 		wget*)
-			if [ $CMD == "wget_busybox" ]; then
-				$USEPROXY || NOPROXY="--proxy off"
+			if [ "$CMD" = "wget_busybox" ]; then
+				[ "$USEPROXY" != false ] || NOPROXY="--proxy off"
 			else
 				[ -z "$OUT_IF" ] || OUT_PARAM="--bind-address `get_interface_ip`"
-				$USEPROXY || NOPROXY="--no-proxy"
+				[ "$USEPROXY" != false ] || NOPROXY="--no-proxy"
 			fi
-			wget $NOPROXY $OUT_PARAM -q -O - "$@"
+			wget $NOPROXY $OUT_PARAM -T 15 -q -O - "$@"
 			;;
 		links)
-			$USEPROXY && links -source "$@" || no_proxy='*' links -source "$@"
+			# links has no overall time limit of its own.
+			if [ "$USEPROXY" != false ]; then
+				timeout 15 links -source "$@"
+			else
+				no_proxy='*' timeout 15 links -source "$@"
+			fi
 			;;
 		fetch)
 			fetch -q -o - "$@"
@@ -91,12 +104,13 @@ web_query() {
 find_primary_dns() {
 	local result
 	if `command -v dig >/dev/null 2>&1` ; then
-		result=`dig +nocmd +nosearch +noall +answer +short soa $1 | grep -v '^;' | cut -d' ' -f1`
+		result=`dig +time=3 +tries=2 +nocmd +nosearch +noall +answer +short soa $1 | grep -v '^;' | cut -d' ' -f1`
 	elif `command -v nslookup >/dev/null 2>&1` ; then
-		result=`nslookup -type=soa -nosearch $1 2>/dev/null | grep origin | tr -d '[:space:]' | cut -d= -f2`
+		result=`nslookup -type=soa -timeout=3 -nosearch $1 2>/dev/null | grep origin | tr -d '[:space:]' | cut -d= -f2`
 	fi
-	if [ -z "$result" ]; then
-		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | grep SOA | awk '{ print $5 }'`
+	if [ -z "$result" ] && [ "$WEB_DNS_LOOKUP" = true ]; then
+		# Answer lines: "TYPE : value".
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk '$1 == "SOA" && $2 == ":" { print $3 }'`
 	fi
 	echo $result
 }
@@ -106,20 +120,26 @@ find_dns_ip() {
 	local server
 	if `command -v dig >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="@$2"
-		result=`dig $server $1 +nocmd +nosearch +noall +answer +short | grep -v '^;' | tail -1`
+		result=`dig $server $1 $RRTYPE +time=3 +tries=2 +nocmd +nosearch +noall +answer +short | grep -v '^;' | tail -1`
 	elif `command -v nslookup >/dev/null 2>&1` ; then
 		[ $# -lt 2 ] || server="$2"
-		result=`nslookup -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
+		result=`nslookup -type=$RRTYPE -timeout=3 -nosearch $1 $server 2>/dev/null | grep -i Address | sed "s/Address.*: //g" | tail -1`
 	fi
-	if [ -z "$result" ]; then
-		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk '{ print $5 }' | tail -1`
+	if [ -z "$result" ] && [ "$WEB_DNS_LOOKUP" = true ]; then
+		# Answer lines: "TYPE : value".
+		result=`web_query "https://api.hackertarget.com/dnslookup/?q=$1" | awk -v t="$RRTYPE" '$1 == t && $2 == ":" { print $3 }' | tail -1`
 	fi
 	echo $result
 }
 
 get_interface_ip() {
 	#command -v ip >/dev/null 2>&1 && IP=ip || IP=/sbin/ip
-	ip -family $TYPE addr show $IF | grep $TYPE | sed "s/.*$TYPE \([0-9.]*\).*/\1/" | head -1
+	# Only global addresses; [^/ ]* reads IPv6 too (2001:db8::5/64).
+	# Not a temporary (privacy) or deprecated IPv6 address: it soon
+	# changes or expires, and no event runs the update then. Only on
+	# inet6 lines: on inet lines the last word is the label (temporary0).
+	ip -family $TYPE addr show $IF scope global |
+		sed -n -e '/inet6 .* temporary/d' -e '/inet6 .* deprecated/d' -e "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
 }
 
 get_external_ip() {
@@ -219,7 +239,7 @@ special_ip() {
 discover_ip() {
 	DNS_IP="`find_dns_ip $FQDN $SERVER`"
 	if [ -z "$NEW_IP" ]; then
-		if $EXTERNAL; then
+		if [ "$EXTERNAL" != false ]; then
 			# A failed lookup (curl -f fails on HTTP errors) must not fall
 			# back to the interface address: an empty NEW_IP is rejected.
 			NEW_IP="`get_external_ip`" || NEW_IP=
@@ -231,10 +251,22 @@ discover_ip() {
 
 send_update()
 {
-	if [ -f $KEY ]; then
-		command -v chcon >/dev/null 2>&1 && chcon -t dnssec_t $KEY >/dev/null 2>&1 ||:
+	local _key
+	# KEY may be the legacy K$ZONE.*.private pattern: expand it once, and
+	# refuse when several files match (after a key rollover).
+	case "$KEY" in
+		*[*?[]*) set -- $KEY ;;
+		*) set -- "$KEY" ;;
+	esac
+	if [ $# -gt 1 ]; then
+		log "Error: Several key files match $KEY; set KEY in $CONF to one of them."
+		return 1
+	fi
+	_key=$1
+	if [ -f "$_key" ]; then
+		command -v chcon >/dev/null 2>&1 && chcon -t dnssec_t "$_key" >/dev/null 2>&1 ||:
 		log "Send update to $SERVER host: $FQDN from: $DNS_IP to: $NEW_IP ttl: $TTL"
-		nsupdate $TCP -k $KEY <<-EOF
+		nsupdate $TCP -t 30 -k "$_key" <<-EOF
 			server $SERVER
 			zone $ZONE
 			update delete $FQDN $RRTYPE
@@ -257,7 +289,7 @@ ddns_update() {
 		return 1
 	fi
 	if [ "$DNS_IP" != "$NEW_IP" ]; then
-		if ! $ALLOW_PRIVATE && special_ip "$NEW_IP"; then
+		if [ "$ALLOW_PRIVATE" != true ] && special_ip "$NEW_IP"; then
 			log "Error: Private IP address update not allowed ($NEW_IP)."
 			return 1
 		fi
@@ -275,8 +307,26 @@ ddns_update() {
 }
 
 discover_update() {
+	local _rc
+	# Before any lookup: without a zone the FQDN and the server are wrong.
+	if [ -z "$ZONE" ]; then
+		log "Error: No zone: the host name has no domain part; set ZONE in $CONF."
+		return 1
+	fi
+	# One run at a time: the NetworkManager hook (root), the D-Bus service,
+	# cron and "-d" can run together, and a run that read the address
+	# before a change could send its update last. The lock is on the
+	# directory itself, so nothing is created in it. A caller that cannot
+	# open it (it is 0750) runs unlocked: a failed exec would end the shell.
+	if [ -d "$RUN_DIR" ] && [ -r "$RUN_DIR" ] && command -v flock >/dev/null 2>&1; then
+		exec 9< "$RUN_DIR"
+		flock 9
+	fi
+	_rc=0
 	discover_ip
-	ddns_update
+	ddns_update || _rc=$?
+	exec 9<&-
+	return $_rc
 }
 
 set_defaults

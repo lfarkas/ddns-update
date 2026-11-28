@@ -28,9 +28,10 @@ check() {
 # web_query fallback log its URL to $URLS and print nothing, instead of
 # querying the network.
 # DIG_ANSWER=no makes dig print only timeout lines, as when every try fails.
+# $2 = WEB_DNS_LOOKUP (the web fallback is used only when it is true).
 run() {
-	DIG_ANSWER="$1" HOST=h ZONE=test.zone KEY=/x/k CMD=record URLS="$URLS" \
-	sh -c '
+	env -i PATH="$PATH" DIG_ANSWER="$1" WEB_DNS_LOOKUP="$2" HOST=h \
+	ZONE=test.zone KEY=/x/k CMD=record URLS="$URLS" sh -c '
 		record() { echo "$1" >> "$URLS"; }
 		dig() {
 			echo ";; communications error to 10.0.0.1#53: timed out"
@@ -46,11 +47,11 @@ run() {
 	' sh "$TMP/functions"
 }
 
-out=$(run yes)
+out=$(run yes true)
 check "SERVER without timeout lines" "ns1.test.zone." "${out%%|*}"
 check "DNS_IP without timeout lines" "192.0.2.7" "${out#*|}"
 
-out=$(run no)
+out=$(run no true)
 check "SERVER empty when dig only times out" "" "${out%%|*}"
 check "DNS_IP empty when dig only times out" "" "${out#*|}"
 
@@ -59,5 +60,9 @@ check "DNS_IP empty when dig only times out" "" "${out#*|}"
 # could choose the server the updates are sent to.
 check "web fallback used twice" "2" "$(grep -c . "$URLS")"
 check "web fallback uses https" "0" "$(grep -vc '^https://' "$URLS")"
+
+# Without WEB_DNS_LOOKUP=true no third party is asked (audit L6).
+out=$(run no "")
+check "no web fallback by default" "2" "$(grep -c . "$URLS")"
 
 exit $fail

@@ -15,9 +15,10 @@ mkdir "$TMP/conf"
 : > "$TMP/conf/test.zone.key"
 # Use copies: functions sources $CONF_DIR/ddns-update.conf, and ddns-update
 # sources /usr/libexec/ddns-update/functions and writes /run/ddns-update.
-sed "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" "$ROOT/functions" > "$TMP/functions"
-sed -e "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
-	-e "s#/run/ddns-update/ddns-update.pid#$TMP/pid#" \
+mkdir "$TMP/run"
+sed -e "s#^CONF_DIR=.*#CONF_DIR=$TMP/conf#" -e "s#^RUN_DIR=.*#RUN_DIR=$TMP/run#" \
+	"$ROOT/functions" > "$TMP/functions"
+sed "s#/usr/libexec/ddns-update/functions#$TMP/functions#" \
 	"$ROOT/ddns-update" > "$TMP/ddns-update"
 
 fail=0
@@ -36,11 +37,16 @@ check() {
 # stub programs in PATH would not be used.
 #   curl:     prints the next line of $TMP/ips (one line per call), logs args
 #   dig:      prints the address in DNS ($TMP/dns, set by the last nsupdate)
+#             when asked @SERVER for the FQDN and the record type in use;
+#             logs any other query to $T/dig.bad
 #   curl:     answers nothing for the hackertarget fallback
 #   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
 #   ip:       prints $TMP/ifaddr (the interface address)
-#   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc
-#   sleep:    ends the run after $PASSES passes of ddns-update -d
+#   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc;
+#             takes $NS_DELAY seconds, notes in $T/overlap a call made
+#             while another one runs
+#   sleep:    logs its argument, ends the run after $PASSES passes of
+#             ddns-update -d
 STUBS='
 curl() {
 	echo "$*" >> "$T/curl.args"
@@ -50,18 +56,29 @@ curl() {
 	sed -n "${n}p" "$T/ips" | sed "s/\\\\n/\\
 /g"
 }
-dig() { cat "$T/dns" 2>/dev/null; }
+dig() {
+	t=A; [ "${USE_IPV6:-}" != true ] || t=AAAA
+	case " $* " in
+		*" @127.0.0.1 h.test.zone. $t "*) cat "$T/dns" 2>/dev/null ;;
+		*) echo "$*" >> "$T/dig.bad" ;;
+	esac
+}
 ip() { cat "$T/ifaddr" 2>/dev/null; }
 nsupdate() {
 	echo "$*" >> "$T/ns.args"
+	[ ! -e "$T/ns.busy" ] || echo overlap >> "$T/overlap"
+	: > "$T/ns.busy"
+	[ -z "${NS_DELAY:-}" ] || command sleep "$NS_DELAY"
 	cat > "$T/ns.in.$(( $(ls "$T"/ns.in.* 2>/dev/null | wc -l) + 1 ))"
 	rc=$(cat "$T/nsupdate.rc" 2>/dev/null || echo 0)
 	[ "$rc" != 0 ] || sed -n "s/^[[:space:]]*update add [^ ]* [^ ]* [^ ]* //p" "$T"/ns.in.* | tail -1 > "$T/dns"
+	rm -f "$T/ns.busy"
 	return "$rc"
 }
 logger() { shift 2; echo "$*" >> "$T/log"; }
 chcon() { :; }
 sleep() {
+	echo "$1" >> "$T/sleep.args"
 	p=$(( $(cat "$T/passes" 2>/dev/null || echo 0) + 1 )); echo $p > "$T/passes"
 	[ "$p" -lt "$PASSES" ] || exit 0
 }
@@ -76,7 +93,7 @@ unset USE_IPV6 FORCE_TCP ALLOW_PRIVATE
 run() {
 	d="$1"; shift
 	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" FORCE_TCP="${FORCE_TCP:-}" \
-	ALLOW_PRIVATE="${ALLOW_PRIVATE:-}" \
+	ALLOW_PRIVATE="${ALLOW_PRIVATE:-}" NS_DELAY="${NS_DELAY:-}" \
 	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 	sh -c "$STUBS"'
 		. "$0" "$@"
@@ -223,5 +240,78 @@ check "M4 FORCE_TCP=false: nsupdate ran" "1" "$(grep -c . "$d/ns.args" 2>/dev/nu
 check "M4 FORCE_TCP=false: no -v" "0" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
 d=$(new_case m4_tcptrue '198.51.100.9'); FORCE_TCP=true run "$d"
 check "M4 FORCE_TCP=true: -v" "1" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
+
+# M9: two runs at the same time (hook, service, cron): the second waits
+# for the first, then finds the new address in DNS and sends nothing.
+d=$(new_case m9 '198.51.100.4'); echo 198.51.100.4 >> "$d/ips"
+NS_DELAY=1 run "$d" & NS_DELAY=1 run "$d"; wait
+check "M9 parallel runs: no overlapping nsupdate" "0" "$(grep -c . "$d/overlap" 2>/dev/null || echo 0)"
+# ns.args is appended to; two racing calls would both write ns.in.1.
+check "M9 parallel runs: one nsupdate call" "1" "$(grep -c . "$d/ns.args" 2>/dev/null)"
+
+# M6: the arguments are read before the config is sourced, so -c works,
+# and -d takes the next argument as its interval only if it is a number.
+echo 'TTL=77' > "$TMP/custom.conf"
+d=$(new_case m6_conf '198.51.100.8'); run "$d" -c "$TMP/custom.conf"
+check "M6 -c FILE is used" "1" "$(grep -c 'update add h.test.zone. 77 A 198.51.100.8$' "$d"/ns.in.1 2>/dev/null)"
+d=$(new_case m6_dconf '198.51.100.8'); run "$d" -d -c "$TMP/custom.conf"
+check "M6 -d -c FILE: default interval" "300" "$(cat "$d/sleep.args" 2>/dev/null)"
+check "M6 -d -c FILE: FILE is used" "1" "$(grep -c 'update add h.test.zone. 77 A' "$d"/ns.in.1 2>/dev/null)"
+d=$(new_case m6_dnum '198.51.100.8'); run "$d" -d 60
+check "M6 -d 60: interval 60" "60" "$(cat "$d/sleep.args" 2>/dev/null)"
+d=$(new_case m6_dbad '198.51.100.8'); run "$d" -d abc
+check "M6 -d abc: run fails" "1" "$(cat "$d/rc")"
+check "M6 -d abc: error shown" "1" "$(grep -c 'Unknown parameter abc' "$d/out")"
+# -d 0 would run the lookups without a pause.
+d=$(new_case m6_dzero '198.51.100.8'); run "$d" -d 0
+check "M6 -d 0: run fails" "1" "$(cat "$d/rc")"
+check "M6 -d 0: error shown" "1" "$(grep -c 'Unknown parameter 0' "$d/out")"
+# INTERVAL=0 in the config would do the same.
+echo 'INTERVAL=0' > "$TMP/zero.conf"
+d=$(new_case m6_izero '198.51.100.8'); run "$d" -d -c "$TMP/zero.conf"
+check "M6 INTERVAL=0 with -d: run fails" "1" "$(cat "$d/rc")"
+check "M6 INTERVAL=0 with -d: no pass" "0" "$(updates "$d")"
+check "M6 INTERVAL=0 with -d: error shown" "1" "$(grep -c "INTERVAL must be" "$d/out")"
+d=$(new_case m6_cempty '198.51.100.8'); run "$d" -c ""
+check "M6 -c empty name: run fails" "1" "$(cat "$d/rc")"
+check "M6 -c empty name: no update" "0" "$(updates "$d")"
+d=$(new_case m6_missing '198.51.100.8'); run "$d" -c "$TMP/missing.conf"
+check "M6 -c missing file: run fails" "1" "$(cat "$d/rc")"
+check "M6 -c missing file: no update" "0" "$(updates "$d")"
+
+# The interface address (EXTERNAL=false) is the stable IPv6 address, not a
+# temporary (privacy) or deprecated one that soon changes or expires.
+echo 'EXTERNAL=false' > "$TMP/iface.conf"
+d=$(new_case iface6 '')
+printf '%s\n' '    inet6 2001:db8::aaaa/64 scope global temporary dynamic' \
+	'    inet6 2001:db8::bbbb/64 scope global deprecated dynamic' \
+	'    inet6 2001:db8::5/64 scope global dynamic mngtmpaddr noprefixroute' > "$d/ifaddr"
+USE_IPV6=true run "$d" -c "$TMP/iface.conf"
+check "interface IPv6: stable address is sent" "1" "$(sent "$d" AAAA 2001:db8::5)"
+# Those are IPv6 flags: an IPv4 address whose label (the interface name)
+# starts with "temporary" or "deprecated" is still used.
+d=$(new_case iface4label '')
+printf '%s\n' '    inet 198.51.100.5/24 brd 198.51.100.255 scope global temporary0' > "$d/ifaddr"
+run "$d" -c "$TMP/iface.conf"
+check "interface IPv4 label temporary0: address is sent" "1" "$(sent "$d" A 198.51.100.5)"
+d=$(new_case iface4dep '')
+printf '%s\n' '    inet 198.51.100.6/24 scope global deprecated0' > "$d/ifaddr"
+run "$d" -c "$TMP/iface.conf"
+check "interface IPv4 label deprecated0: address is sent" "1" "$(sent "$d" A 198.51.100.6)"
+
+# A run directory the caller cannot open (it is 0750 ddns-update) must not
+# end the run: the update goes on without the lock. Root opens it anyway,
+# so the case cannot run as root.
+if [ "$(id -u)" = 0 ]; then
+	echo "skip unreadable run dir: root opens it anyway"
+else
+	chmod 000 "$TMP/run"
+	d=$(new_case lockdenied '198.51.100.6'); run "$d"
+	chmod 755 "$TMP/run"
+	check "unreadable run dir: update is sent" "1" "$(sent "$d" A 198.51.100.6)"
+	check "unreadable run dir: run succeeds" "0" "$(cat "$d/rc")"
+fi
+
+check "dig was always asked @SERVER for the FQDN and type" "" "$(cat "$TMP"/*/dig.bad 2>/dev/null)"
 
 exit $fail

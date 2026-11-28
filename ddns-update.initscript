@@ -4,9 +4,9 @@
 #
 # chkconfig: - 65 35
 # description: ddns-update is used to update dynamic DNS entries.
-# processname: /usr/bin/ddns-update
+# processname: /usr/bin/ddns-dbus-daemon
 # config: /etc/ddns-update/ddns-update.conf
-# pidfile: /var/run/ddns-update/ddns-update.pid
+# pidfile: /var/run/ddns-dbus-daemon.pid
 
 ### BEGIN INIT INFO
 # Provides: ddns-update
@@ -24,30 +24,60 @@
 exec=/usr/bin/ddns-dbus-daemon
 prog=`basename $exec`
 lockfile=/var/lock/subsys/$prog
-pid=/run/ddns-update/ddns-update.pid
+# In /var/run, which root owns (/var/run/ddns-update is the service user's).
+pid=/var/run/$prog.pid
 RETVAL=0
 
 start() {
-	# Check that networking is up.
-	#[ ! -f /var/lock/subsys/network -a ! -f /var/lock/subsys/NetworkManager ] && exit 0
-	[ ! -f /var/lock/subsys/network ] && exit 0
+	# The daemon follows NetworkManager's signals: networking must be up.
+	if [ ! -f /var/lock/subsys/network ] && [ ! -f /var/lock/subsys/NetworkManager ]; then
+		echo $"$prog: networking is not up"
+		RETVAL=1
+		return $RETVAL
+	fi
 
 	echo -n $"Starting $prog: "
-	daemon --user=ddns-update --pidfile=$pid $exec
-	RETVAL=$?
+	if status -p $pid $prog > /dev/null 2>&1; then
+		success
+		echo
+		return 0
+	fi
+	# The daemon never forks, so daemon() would wait for it. Start it in
+	# the background as the service user, in its own process group
+	# (setsid), and record its PID.
+	runuser -s /bin/sh ddns-update -c "setsid $exec < /dev/null > /dev/null 2>&1 & echo \$!" > $pid
+	# A daemon that cannot run (no system bus) ends at once: check that it
+	# still runs a moment later.
+	if [ $? -eq 0 ] && [ -s $pid ] && sleep 1 && status -p $pid $prog > /dev/null 2>&1; then
+		RETVAL=0
+		success
+		touch $lockfile
+	else
+		RETVAL=1
+		failure
+		rm -f $pid
+	fi
 	echo
-	[ $RETVAL -eq 0 ] && touch $lockfile
-
 	return $RETVAL
 }
 
 stop() {
 	echo -n $"Stopping $prog: "
-	killproc -p $pid $prog
-	RETVAL=$?
+	# Stop the whole process group: the daemon is a pipeline, so its loop
+	# and dbus-monitor are separate processes. If the daemon died, its PID
+	# may now lead another program's group: kill only the daemon's.
+	# A daemon that does not run is stopped already (LSB: success).
+	if [ -s $pid ] && tr '\0' ' ' 2> /dev/null < /proc/`cat $pid`/cmdline | grep -qF "$exec" &&
+		! kill -TERM -- -`cat $pid` 2> /dev/null; then
+		RETVAL=1
+		failure
+	else
+		RETVAL=0
+		success
+		rm -f $lockfile
+	fi
+	rm -f $pid
 	echo
-	[ $RETVAL -eq 0 ] && rm -f $lockfile
-
 	return $RETVAL
 }
 
@@ -66,6 +96,7 @@ case "$1" in
 	;;
     status)
 	status -p $pid $prog
+	RETVAL=$?
 	;;
     restart|force-reload|reload)
 	restart

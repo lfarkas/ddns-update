@@ -16,7 +16,8 @@ fail=0
 # $1 = case name, $2 = expected KEY, $3 = KEY given by the user (may be empty)
 check() {
 	# SERVER is set so set_defaults does not query DNS.
-	got=$(KEY="$3" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
+	# env -i: the caller's environment (CONF, ...) cannot change the result.
+	got=$(env -i PATH="$PATH" KEY="$3" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 		sh -c '. "$1" && printf %s "$KEY"' sh "$TMP/functions")
 	if [ "$got" = "$2" ]; then
 		echo "ok   $1"
