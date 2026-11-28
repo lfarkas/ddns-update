@@ -58,6 +58,14 @@ getent passwd %{name} > /dev/null || %{_sbindir}/useradd -r -g %{name} -d / -s /
 exit 0
 
 %post
+# An upgrade keeps an edited ddns-update.conf (noreplace) and the key files
+# with their old owner, the ddns-update user. Give them to root, as on a new
+# install (audit H3).
+for f in %{_sysconfdir}/%{name}/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %U "$f")" = %{name} ] || continue
+	chown root:%{name} "$f" && chmod 640 "$f" ||
+		echo "warning: could not make $f root:%{name} 0640; fix it by hand" >&2
+done
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 %if 0%{?fedora} >= 18
 	%systemd_post %{name}.service
@@ -128,8 +136,8 @@ fi
 %{_sysconfdir}/NetworkManager/dispatcher.d/50-%{name}
 %endif
 
-%attr(700,%{name},%{name}) %dir %{_sysconfdir}/%{name}
-%attr(644,%{name},%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
+%attr(750,root,%{name}) %dir %{_sysconfdir}/%{name}
+%attr(640,root,%{name}) %config(noreplace) %{_sysconfdir}/%{name}/%{name}.conf
 %{_bindir}/*
 %{_libexecdir}/%{name}/functions
 %attr(0755,%{name},%{name}) %dir %{_rundir}/%{name}/

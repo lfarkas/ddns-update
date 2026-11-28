@@ -15,10 +15,11 @@ MANUAL INSTALLATION
 3. Put your zone's key file into /etc/ddns-update/
    Create it with: (umask 077; tsig-keygen -a hmac-sha512 my.dynamic.com. \
                      > /etc/ddns-update/my.dynamic.com.key)
-   chmod 600 /etc/ddns-update/my.dynamic.com.key
-   If ddns-update runs as the ddns-update user (package or .service):
-   chown ddns-update: /etc/ddns-update/my.dynamic.com.key
-   and add the same key block to the DNS server's named.conf.
+   Without the package, first create the group: groupadd -r ddns-update
+   chown root:ddns-update /etc/ddns-update/my.dynamic.com.key
+   chmod 640 /etc/ddns-update/my.dynamic.com.key
+   (root owns it; the ddns-update user, which runs the service, can only
+   read it), and add the same key block to the DNS server's named.conf.
    An old dnssec-keygen K*.private file still works, but nsupdate warns
    "Use of K* file pairs for HMAC is deprecated". To convert it (the secret
    stays the same, so the server needs no change; use the algorithm of your
@@ -29,11 +30,18 @@ MANUAL INSTALLATION
      SECRET=$(sed -n 's/^Key: //p' "$K") && [ -n "$SECRET" ] &&
      (umask 077; printf 'key "%s." {\n\talgorithm %s;\n\tsecret "%s";\n};\n' \
        my.dynamic.com "$ALG" "$SECRET" > my.dynamic.com.key)
-     chmod 600 my.dynamic.com.key
-     chown ddns-update: my.dynamic.com.key   # only if run as ddns-update
+     chown root:ddns-update my.dynamic.com.key
+     chmod 640 my.dynamic.com.key
    If KEY= in ddns-update.conf names the K* file, empty it or point it at
    the new .key file, otherwise the old file is still used.
-4. Copy ddns-update.conf into /etc/ddns-update/
+4. Copy ddns-update.conf into /etc/ddns-update/ and let root own it all.
+   Root runs this config (NetworkManager dispatcher, cron), so the
+   ddns-update user must be able to read it but not change it:
+     chown root:ddns-update /etc/ddns-update /etc/ddns-update/*
+     chmod 750 /etc/ddns-update
+     find /etc/ddns-update -maxdepth 1 -type f -exec chmod 640 {} +
+   The package sets this for the directory and ddns-update.conf. On an
+   upgrade it also gives root the files there that the ddns-update user owns.
 5. If you would like to change the default behaviour edit your configuration 
    file in /etc/ddns-update/ddns-update.conf
 
