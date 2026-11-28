@@ -69,13 +69,14 @@ sleep() {
 
 # $1 = run dir; the rest are ddns-update arguments
 # env -i: configuration variables exported by the caller (IP_LOOKUP_URL,
-# CMD, KEY, ...) must not change the paths under test; only USE_IPV6 and
-# FORCE_TCP are passed on, because cases set them (the caller's values are
-# unset).
-unset USE_IPV6 FORCE_TCP
+# CMD, KEY, ...) must not change the paths under test; only USE_IPV6,
+# FORCE_TCP and ALLOW_PRIVATE are passed on, because cases set them (the
+# caller's values are unset).
+unset USE_IPV6 FORCE_TCP ALLOW_PRIVATE
 run() {
 	d="$1"; shift
 	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" FORCE_TCP="${FORCE_TCP:-}" \
+	ALLOW_PRIVATE="${ALLOW_PRIVATE:-}" \
 	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 	sh -c "$STUBS"'
 		. "$0" "$@"
@@ -180,6 +181,11 @@ for a in fbff::1 fec0::1 fe8::1 fc::1; do
 	d=$(new_case "m3_$a" "$a"); USE_IPV6=true run "$d"
 	check "M3 still sends $a" "1" "$(sent "$d" AAAA "$a")"
 done
+# ALLOW_PRIVATE=true still lets special-use addresses through.
+d=$(new_case m3_allow4 100.64.3.4); ALLOW_PRIVATE=true run "$d"
+check "M3 ALLOW_PRIVATE=true sends 100.64.3.4" "1" "$(sent "$d" A 100.64.3.4)"
+d=$(new_case m3_allow6 fd00::1); ALLOW_PRIVATE=true USE_IPV6=true run "$d"
+check "M3 ALLOW_PRIVATE=true sends fd00::1" "1" "$(sent "$d" AAAA fd00::1)"
 
 # M4: "false" (a documented value) must not switch an option on.
 d=$(new_case m4_v6false '198.51.100.9'); USE_IPV6=false run "$d"
