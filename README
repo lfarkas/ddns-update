@@ -1,17 +1,18 @@
 GETTING STARTED
 
-The easiest way to install it as a package or run as a Docker container.
+The easiest way to install it is as a package.
 
 yum install ddns-update
-or
-docker run --name ddns-update -d lfarkas/ddns-update
 
 
 MANUAL INSTALLATION
 
-1. Copy ddns-update into /usr/bin/ddns-update
-2. Link it NetworkManager's dispatcher.d ie:
-   ln -snf /usr/bin/ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update
+1. Copy ddns-update and the functions it sources:
+     install -D -m 755 ddns-update /usr/bin/ddns-update
+     install -D -m 755 functions /usr/libexec/ddns-update/functions
+2. Install the NetworkManager hook (50-ddns-update, not ddns-update itself:
+   NetworkManager passes it the interface and the event):
+     install -m 755 50-ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update
 3. Put your zone's key file into /etc/ddns-update/
    Create it with: (umask 077; tsig-keygen -a hmac-sha512 my.dynamic.com. \
                      > /etc/ddns-update/my.dynamic.com.key)
@@ -70,8 +71,10 @@ It's designed to use with NetworkManager although can be used without it.
 4. From dhclient or dhcpcd when an interface bring up.
    See in sample/dhclient-exit-hooks or sample/dhcpcd-eth0.exe
 
-5. And as the worse case you can run in daemon mode where you run it as a 
-   system service with systemd or initscript (from the sample directory).
+5. And as the worse case you can run it as a system service, with systemd
+   (ddns-update.service) or the SysV init script (ddns-update.initscript).
+   The service runs ddns-update whenever NetworkManager changes an IPv4
+   configuration.
    - Enable the service with:
      systemctl enable ddns-update
      or
@@ -104,11 +107,10 @@ Always try to run with minimal resource usage ie:
 
 USING DDNS-UPDATE WITH cron
     
-If you have not configured ddns-update to use daemon-mode, you'll need to
-configure cron to force an update once a month so that the DNS entry will
-not become stale.
-    
-    ## configure cron to force an update twice a month
+If you use neither NetworkManager nor the service, run ddns-update from
+cron. The sample runs it every 5 minutes; it sends an update only when the
+address has changed.
+
     cp sample/ddns-update.cron /etc/cron.d/ddns-update
 
     

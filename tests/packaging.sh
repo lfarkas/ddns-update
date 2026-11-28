@@ -96,6 +96,18 @@ done
 # chmod 640 on a glob would also hit a subdirectory (e.g. keys/) and drop
 # its x bit, so the service could no longer reach a key in it.
 check "README: no 'chmod 640 /etc/ddns-update/*' hint" "0" "$(grep -c 'chmod 640 /etc/ddns-update/\*' "$ROOT/README")"
+# M12: the manual install puts functions and the hook where the scripts
+# look for them; ddns-update itself is not the hook (it rejects the
+# hook's arguments).
+check "README: installs functions" "1" "$(grep -c 'functions /usr/libexec/ddns-update/functions' "$ROOT/README")"
+check "README: installs 50-ddns-update as the hook" "1" "$(grep -c '50-ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update' "$ROOT/README")"
+check "README: ddns-update is not linked as the hook" "0" "$(grep -c 'ln .*/usr/bin/ddns-update /etc/NetworkManager' "$ROOT/README")"
+# L10: no docs drift.
+check "README: no docker image (no Dockerfile here)" "0" "$(grep -c 'docker run' "$ROOT/README")"
+check "README: unit and init script are not in sample/" "0" "$(grep -c 'from the sample directory' "$ROOT/README")"
+check "README: cron text matches the 5-minute sample" "0" "$(grep -c 'once a month\|twice a month' "$ROOT/README")"
+check "conf: IF explains the hook" "1" "$(grep -c 'NetworkManager hook' "$ROOT/ddns-update.conf")"
+
 # A manual install has no package to create the group the chown names.
 check "README: 'groupadd -r ddns-update' hint" "1" "$(grep -c 'groupadd -r ddns-update' "$ROOT/README")"
 # ... and it must come before the first chown that names the group.
