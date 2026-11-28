@@ -67,8 +67,13 @@ sleep() {
 '
 
 # $1 = run dir; the rest are ddns-update arguments
+# env -i: configuration variables exported by the caller (IP_LOOKUP_URL,
+# CMD, KEY, ...) must not change the paths under test; only USE_IPV6 is
+# passed on, because the IPv6 case sets it (the caller's value is unset).
+unset USE_IPV6
 run() {
 	d="$1"; shift
+	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" \
 	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 	sh -c "$STUBS"'
 		. "$0" "$@"
