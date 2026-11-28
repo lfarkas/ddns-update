@@ -26,8 +26,14 @@ done
 
 if $DAEMON ; then
 	echo $$ > /run/ddns-update/ddns-update.pid
+	# A NEW_IP given by the caller is a fixed address; otherwise look the
+	# address (and the DNS record) up again on every pass.
+	FIXED_IP=$NEW_IP
 	while : ; do
-		discover_update
+		NEW_IP=$FIXED_IP
+		DNS_IP=
+		# A failed pass is logged by ddns_update; keep the daemon running.
+		discover_update || :
 		sleep $INTERVAL
 	done
 else
