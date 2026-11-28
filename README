@@ -10,6 +10,12 @@ MANUAL INSTALLATION
 1. Copy ddns-update and the functions it sources:
      install -D -m 755 ddns-update /usr/bin/ddns-update
      install -D -m 755 functions /usr/libexec/ddns-update/functions
+   Create the run-lock directory too, or runs (hook, cron, by hand) are
+   not serialized. /run is emptied at boot, so let tmpfiles recreate it:
+     install -d -m 700 /run/ddns-update
+     echo 'd /run/ddns-update 0700 root root -' > /etc/tmpfiles.d/ddns-update.conf
+   (EL6 has no /run and no tmpfiles: create /var/run/ddns-update instead;
+   it stays across reboots there.)
 2. Install the NetworkManager hook (50-ddns-update, not ddns-update itself:
    NetworkManager passes it the interface and the event):
      install -m 755 50-ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update

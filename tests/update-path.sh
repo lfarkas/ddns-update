@@ -282,6 +282,16 @@ printf '%s\n' '    inet6 2001:db8::aaaa/64 scope global temporary dynamic' \
 	'    inet6 2001:db8::5/64 scope global dynamic mngtmpaddr noprefixroute' > "$d/ifaddr"
 USE_IPV6=true run "$d" -c "$TMP/iface.conf"
 check "interface IPv6: stable address is sent" "1" "$(sent "$d" AAAA 2001:db8::5)"
+# Those are IPv6 flags: an IPv4 address whose label (the interface name)
+# starts with "temporary" or "deprecated" is still used.
+d=$(new_case iface4label '')
+printf '%s\n' '    inet 198.51.100.5/24 brd 198.51.100.255 scope global temporary0' > "$d/ifaddr"
+run "$d" -c "$TMP/iface.conf"
+check "interface IPv4 label temporary0: address is sent" "1" "$(sent "$d" A 198.51.100.5)"
+d=$(new_case iface4dep '')
+printf '%s\n' '    inet 198.51.100.6/24 scope global deprecated0' > "$d/ifaddr"
+run "$d" -c "$TMP/iface.conf"
+check "interface IPv4 label deprecated0: address is sent" "1" "$(sent "$d" A 198.51.100.6)"
 
 # A run directory the caller cannot open (it is 0750 ddns-update) must not
 # end the run: the update goes on without the lock. Root opens it anyway,

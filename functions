@@ -136,9 +136,10 @@ get_interface_ip() {
 	#command -v ip >/dev/null 2>&1 && IP=ip || IP=/sbin/ip
 	# Only global addresses; [^/ ]* reads IPv6 too (2001:db8::5/64).
 	# Not a temporary (privacy) or deprecated IPv6 address: it soon
-	# changes or expires, and no event runs the update then.
+	# changes or expires, and no event runs the update then. Only on
+	# inet6 lines: on inet lines the last word is the label (temporary0).
 	ip -family $TYPE addr show $IF scope global |
-		sed -n -e '/ temporary/d' -e '/ deprecated/d' -e "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
+		sed -n -e '/inet6 .* temporary/d' -e '/inet6 .* deprecated/d' -e "s/.*$TYPE \([^/ ]*\).*/\1/p" | head -1
 }
 
 get_external_ip() {
