@@ -156,6 +156,66 @@ valid_ip() {
 	esac
 }
 
+# $1 = IPv6 address. Prints it as 32 lowercase hex digits, the same for
+# every spelling of one address (::1, 0:0:0:0:0:0:0:1, ::ffff:1.2.3.4),
+# or nothing if it cannot be read.
+ipv6_hex() {
+	printf '%s\n' "$1" | awk '
+	function pad(g) { return substr("0000", 1, 4 - length(g)) g }
+	{
+		a = tolower($0)
+		if (index(a, ".")) {
+			# Dotted IPv4 tail: two hex groups.
+			n = split(a, p, ":")
+			if (split(p[n], o, ".") != 4) exit
+			for (k = 1; k <= 4; k++)
+				if (o[k] !~ /^[0-9][0-9]?[0-9]?$/ || o[k] + 0 > 255) exit
+			a = substr(a, 1, length(a) - length(p[n])) \
+				sprintf("%x:%x", o[1] * 256 + o[2], o[3] * 256 + o[4])
+		}
+		i = index(a, "::")
+		if (i) { head = substr(a, 1, i - 1); tail = substr(a, i + 2) }
+		else { head = a; tail = "" }
+		nh = head == "" ? 0 : split(head, h, ":")
+		nt = tail == "" ? 0 : split(tail, t, ":")
+		fill = 8 - nh - nt
+		if ((i && fill < 1) || (!i && fill != 0)) exit
+		out = ""
+		for (k = 1; k <= nh; k++) { if (h[k] == "" || length(h[k]) > 4) exit; out = out pad(h[k]) }
+		for (k = 1; k <= fill; k++) out = out "0000"
+		for (k = 1; k <= nt; k++) { if (t[k] == "" || length(t[k]) > 4) exit; out = out pad(t[k]) }
+		print out
+	}'
+}
+
+# $1 = address that passed valid_ip. Succeeds if it must not be published:
+# private, CGNAT, loopback, link-local, unspecified, IPv4 multicast 224/4,
+# IPv4 reserved 240/4, IPv6 ULA or IPv4-mapped. IPv6 multicast is not
+# filtered. An IPv6 address that cannot be read counts too.
+special_ip() {
+	local _hex
+	case "$1" in
+		*:*)
+			_hex=`ipv6_hex "$1"`
+			case "$_hex" in
+				"" | 0000000000000000000000000000000[01] | \
+				00000000000000000000ffff* | f[cd]* | fe[89ab]*)
+					# ::, ::1, ::ffff:0:0/96, ULA fc00::/7, link-local fe80::/10
+					return 0 ;;
+			esac
+			;;
+		# valid_ip has already checked the format, so prefixes are enough.
+		10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.* | \
+		100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
+		127.* | 169.254.* | 0.* | \
+		22[4-9].* | 23[0-9].* | 24[0-9].* | 25[0-5].*)
+			# RFC1918, CGNAT 100.64/10, loopback, link-local 169.254/16,
+			# 0/8, multicast 224/4, reserved 240/4 (incl. broadcast).
+			return 0 ;;
+	esac
+	return 1
+}
+
 discover_ip() {
 	DNS_IP="`find_dns_ip $FQDN $SERVER`"
 	if [ -z "$NEW_IP" ]; then
@@ -197,21 +257,9 @@ ddns_update() {
 		return 1
 	fi
 	if [ "$DNS_IP" != "$NEW_IP" ]; then
-		if ! $ALLOW_PRIVATE ; then
-			# valid_ip has already checked the format, so prefixes are enough.
-			case "$NEW_IP" in
-				10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.* | \
-				100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
-				127.* | 169.254.* | 0.* | \
-				[Ff][CcDd][0-9A-Fa-f][0-9A-Fa-f]:* | [Ff][Ee][89AaBb][0-9A-Fa-f]:*)
-					# RFC1918, CGNAT 100.64/10, loopback, link-local 169.254/16,
-					# 0/8, IPv6 ULA fc00::/7 and link-local fe80::/10.
-					log "Error: Private IP address update not allowed ($NEW_IP)."
-					return 1
-					;;
-				*)
-        				;;
-			esac
+		if ! $ALLOW_PRIVATE && special_ip "$NEW_IP"; then
+			log "Error: Private IP address update not allowed ($NEW_IP)."
+			return 1
 		fi
 
 		# Inside "if", set -e does not stop the script when nsupdate fails,

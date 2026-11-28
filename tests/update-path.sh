@@ -187,6 +187,34 @@ check "M3 ALLOW_PRIVATE=true sends 100.64.3.4" "1" "$(sent "$d" A 100.64.3.4)"
 d=$(new_case m3_allow6 fd00::1); ALLOW_PRIVATE=true USE_IPV6=true run "$d"
 check "M3 ALLOW_PRIVATE=true sends fd00::1" "1" "$(sent "$d" AAAA fd00::1)"
 
+# Special-use: IPv4 multicast 224/4 and reserved 240/4 (incl. broadcast),
+# IPv6 loopback ::1, unspecified :: and IPv4-mapped ::ffff:0:0/96, in any
+# spelling (long forms, upper case, dotted IPv4 tail).
+for a in 224.0.0.1 239.255.255.255 240.0.0.1 255.255.255.255; do
+	d=$(new_case "su_$a" "$a"); run "$d"
+	check "special-use rejects $a" "0|1" "$(rejected "$d")"
+done
+d=$(new_case su_223 223.255.255.255); run "$d"
+check "special-use still sends 223.255.255.255" "1" "$(sent "$d" A 223.255.255.255)"
+for a in ::1 :: 0:0:0:0:0:0:0:1 0::1 ::0:1 0:0:0:0:0:0:0:0 \
+	::ffff:10.0.0.1 ::ffff:198.51.100.1 ::FFFF:0a00:0001 0:0:0:0:0:ffff:c633:6401 \
+	FD00:0:0:0:0:0:0:1 FE80:0000::1; do
+	d=$(new_case "su_$a" "$a"); USE_IPV6=true run "$d"
+	check "special-use rejects $a" "0|1" "$(rejected "$d")"
+done
+for a in 2001:db8:0:0:0:0:0:1 ::2:1 64:ff9b::c633:6401; do
+	d=$(new_case "su_$a" "$a"); USE_IPV6=true run "$d"
+	check "special-use still sends $a" "1" "$(sent "$d" AAAA "$a")"
+done
+# A dotted IPv4 tail with an octet that is not 0-255 cannot be read, so it
+# is rejected; a well-formed dotted tail still goes through.
+for a in 2001:db8::1.256.3.4 2001:db8::1.2.a.4; do
+	d=$(new_case "su_$a" "$a"); USE_IPV6=true run "$d"
+	check "special-use rejects unreadable $a" "0|1" "$(rejected "$d")"
+done
+d=$(new_case su_dotted 64:ff9b::198.51.100.1); USE_IPV6=true run "$d"
+check "special-use still sends 64:ff9b::198.51.100.1" "1" "$(sent "$d" AAAA 64:ff9b::198.51.100.1)"
+
 # M4: "false" (a documented value) must not switch an option on.
 d=$(new_case m4_v6false '198.51.100.9'); USE_IPV6=false run "$d"
 check "M4 USE_IPV6=false sends an A record" "1" "$(sent "$d" A 198.51.100.9)"
