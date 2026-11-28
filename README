@@ -13,6 +13,18 @@ MANUAL INSTALLATION
 2. Link it NetworkManager's dispatcher.d ie:
    ln -snf /usr/bin/ddns-update /etc/NetworkManager/dispatcher.d/50-ddns-update
 3. Put your zone's key file into /etc/ddns-update/
+   Create it with: tsig-keygen -a hmac-sha512 my.dynamic.com. \
+                     > /etc/ddns-update/my.dynamic.com.key
+   and add the same key block to the DNS server's named.conf.
+   An old dnssec-keygen K*.private file still works, but nsupdate warns
+   "Use of K* file pairs for HMAC is deprecated". To convert it (the secret
+   stays the same, so the server needs no change; use the algorithm of your
+   key: 157=hmac-md5, 163=hmac-sha256, 165=hmac-sha512):
+     cd /etc/ddns-update
+     printf 'key "%s." {\n\talgorithm hmac-sha512;\n\tsecret "%s";\n};\n' \
+       my.dynamic.com "$(sed -n 's/^Key: //p' Kmy.dynamic.com.+165+*.private)" \
+       > my.dynamic.com.key
+     chown ddns-update: my.dynamic.com.key; chmod 600 my.dynamic.com.key
 4. Copy ddns-update.conf into /etc/ddns-update/
 5. If you would like to change the default behaviour edit your configuration 
    file in /etc/ddns-update/ddns-update.conf
