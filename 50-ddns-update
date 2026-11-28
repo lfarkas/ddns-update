@@ -11,7 +11,7 @@ PATH=/usr/sbin:/sbin:$PATH
 # Run the right scripts
 case "$2" in
     up|vpn-up|dhcp4-change)
-    	if [ "$1" == "$IF" ]; then
+    	if [ "$1" = "$IF" ]; then
             logger -s "ddns-update NetworkManager-dispatcher up $IF"
             discover_update
 	    fi

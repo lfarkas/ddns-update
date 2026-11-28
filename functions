@@ -7,7 +7,7 @@ PATH=/usr/sbin:/sbin:$PATH
 CONF_DIR=/etc/ddns-update
 CONF=$CONF_DIR/ddns-update.conf
 
-[ ! -f "$CONF" ] || source "$CONF"
+[ ! -f "$CONF" ] || . "$CONF"
 
 set_defaults() {
 	[ -n "$INTERVAL" ] || INTERVAL=300
@@ -67,7 +67,7 @@ web_query() {
 			curl $NOPROXY $OUT_PARAM -fsS "$@"
 			;;
 		wget*)
-			if [ $CMD == "wget_busybox" ]; then
+			if [ "$CMD" = "wget_busybox" ]; then
 				$USEPROXY || NOPROXY="--proxy off"
 			else
 				[ -z "$OUT_IF" ] || OUT_PARAM="--bind-address `get_interface_ip`"
