@@ -39,7 +39,7 @@ check() {
 #   curl:     answers nothing for the hackertarget fallback
 #   curl:     a line "!" in $TMP/ips is an HTTP error (curl -f exits 22)
 #   ip:       prints $TMP/ifaddr (the interface address)
-#   nsupdate: saves its input, exit code from $TMP/nsupdate.rc
+#   nsupdate: saves its input and arguments, exit code from $TMP/nsupdate.rc
 #   sleep:    ends the run after $PASSES passes of ddns-update -d
 STUBS='
 curl() {
@@ -53,6 +53,7 @@ curl() {
 dig() { cat "$T/dns" 2>/dev/null; }
 ip() { cat "$T/ifaddr" 2>/dev/null; }
 nsupdate() {
+	echo "$*" >> "$T/ns.args"
 	cat > "$T/ns.in.$(( $(ls "$T"/ns.in.* 2>/dev/null | wc -l) + 1 ))"
 	rc=$(cat "$T/nsupdate.rc" 2>/dev/null || echo 0)
 	[ "$rc" != 0 ] || sed -n "s/^[[:space:]]*update add [^ ]* [^ ]* [^ ]* //p" "$T"/ns.in.* | tail -1 > "$T/dns"
@@ -68,12 +69,13 @@ sleep() {
 
 # $1 = run dir; the rest are ddns-update arguments
 # env -i: configuration variables exported by the caller (IP_LOOKUP_URL,
-# CMD, KEY, ...) must not change the paths under test; only USE_IPV6 is
-# passed on, because the IPv6 case sets it (the caller's value is unset).
-unset USE_IPV6
+# CMD, KEY, ...) must not change the paths under test; only USE_IPV6 and
+# FORCE_TCP are passed on, because cases set them (the caller's values are
+# unset).
+unset USE_IPV6 FORCE_TCP
 run() {
 	d="$1"; shift
-	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" \
+	env -i PATH="$PATH" USE_IPV6="${USE_IPV6:-}" FORCE_TCP="${FORCE_TCP:-}" \
 	T="$d" PASSES="${PASSES:-1}" HOST=h ZONE=test.zone SERVER=127.0.0.1 \
 	sh -c "$STUBS"'
 		. "$0" "$@"
@@ -154,5 +156,38 @@ echo 2 > "$d/nsupdate.rc"
 run "$d"
 check "H5 one-shot: exit status is not 0" "1" "$( [ "$(cat "$d/rc")" != 0 ] && echo 1 || echo 0)"
 check "H5 one-shot: failure logged" "1" "$(grep -c 'Error: Updating' "$d/log" 2>/dev/null)"
+
+# M3: special-use addresses are not published (ALLOW_PRIVATE defaults to
+# false): CGNAT 100.64/10, loopback 127/8, link-local 169.254/16, 0/8, and
+# IPv6 ULA fc00::/7 and link-local fe80::/10. Neighbours outside each range
+# are still sent.
+sent() { grep -c "update add h.test.zone. 600 $2 $3\$" "$1"/ns.in.1 2>/dev/null; }
+rejected() { echo "$(ls "$1"/ns.in.* 2>/dev/null | wc -l)|$(grep -c 'Private IP address update not allowed' "$1/log" 2>/dev/null)"; }
+for a in 100.64.3.4 100.127.255.254 127.0.0.1 169.254.1.1 0.1.2.3; do
+	d=$(new_case "m3_$a" "$a"); run "$d"
+	check "M3 rejects $a" "0|1" "$(rejected "$d")"
+done
+for a in 100.63.255.255 100.128.0.1 169.253.1.1; do
+	d=$(new_case "m3_$a" "$a"); run "$d"
+	check "M3 still sends $a" "1" "$(sent "$d" A "$a")"
+done
+for a in fd00::1 fc00::1 fe80::1 FE80::1 febf::1; do
+	d=$(new_case "m3_$a" "$a"); USE_IPV6=true run "$d"
+	check "M3 rejects $a" "0|1" "$(rejected "$d")"
+done
+# fe8::1 and fc::1 are 0fe8:: and 00fc::, outside both ranges.
+for a in fbff::1 fec0::1 fe8::1 fc::1; do
+	d=$(new_case "m3_$a" "$a"); USE_IPV6=true run "$d"
+	check "M3 still sends $a" "1" "$(sent "$d" AAAA "$a")"
+done
+
+# M4: "false" (a documented value) must not switch an option on.
+d=$(new_case m4_v6false '198.51.100.9'); USE_IPV6=false run "$d"
+check "M4 USE_IPV6=false sends an A record" "1" "$(sent "$d" A 198.51.100.9)"
+d=$(new_case m4_tcpfalse '198.51.100.9'); FORCE_TCP=false run "$d"
+check "M4 FORCE_TCP=false: nsupdate ran" "1" "$(grep -c . "$d/ns.args" 2>/dev/null)"
+check "M4 FORCE_TCP=false: no -v" "0" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
+d=$(new_case m4_tcptrue '198.51.100.9'); FORCE_TCP=true run "$d"
+check "M4 FORCE_TCP=true: -v" "1" "$(grep -c '^-v ' "$d/ns.args" 2>/dev/null)"
 
 exit $fail

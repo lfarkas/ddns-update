@@ -31,8 +31,11 @@ set_defaults() {
 	fi
 	[ -n "$CMD" ]    || CMD=curl
 	[ -n "$SERVER" ] || SERVER=`find_primary_dns $ZONE`
-	[ ! $FORCE_TCP ] || TCP="-v"
-	if [ $USE_IPV6 ]; then
+	# Only "true" switches these on: "false" is a documented value too.
+	if [ "$FORCE_TCP" = true ]; then
+		TCP="-v"
+	fi
+	if [ "$USE_IPV6" = true ]; then
 		RRTYPE="AAAA"
 		TYPE="inet6"
 	else
@@ -195,8 +198,14 @@ ddns_update() {
 	fi
 	if [ "$DNS_IP" != "$NEW_IP" ]; then
 		if ! $ALLOW_PRIVATE ; then
+			# valid_ip has already checked the format, so prefixes are enough.
 			case "$NEW_IP" in
-				10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.*)
+				10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[0-1].* | 192.168.* | \
+				100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
+				127.* | 169.254.* | 0.* | \
+				[Ff][CcDd][0-9A-Fa-f][0-9A-Fa-f]:* | [Ff][Ee][89AaBb][0-9A-Fa-f]:*)
+					# RFC1918, CGNAT 100.64/10, loopback, link-local 169.254/16,
+					# 0/8, IPv6 ULA fc00::/7 and link-local fe80::/10.
 					log "Error: Private IP address update not allowed ($NEW_IP)."
 					return 1
 					;;
