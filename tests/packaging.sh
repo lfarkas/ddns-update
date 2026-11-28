@@ -41,6 +41,11 @@ if command -v rpmbuild >/dev/null 2>&1; then
 		attrs() { awk -v p="$1" '$4 == p { print $1, $2, $3 }' "$TMP/files"; }
 		check "rpm: /etc/ddns-update" "drwxr-x--- root ddns-update" "$(attrs /etc/ddns-update)"
 		check "rpm: /etc/ddns-update/ddns-update.conf" "-rw-r----- root ddns-update" "$(attrs /etc/ddns-update/ddns-update.conf)"
+		# An upgrade keeps an edited conf (noreplace) with its old owner and
+		# mode; %post must give it to root.
+		rpm -qp --nosignature --qf '%{POSTIN}' "$RPM" > "$TMP/post" 2>&1
+		check "rpm %post: chown kept conf to root" "1" "$(grep -c 'chown root:ddns-update "$conf" && chmod 640 "$conf"' "$TMP/post")"
+		check "rpm %post: conf path" "1" "$(grep -cx 'conf=/etc/ddns-update/ddns-update.conf' "$TMP/post")"
 	else
 		echo "FAIL rpmbuild failed:"
 		tail -5 "$TMP/rpmbuild.log"
@@ -56,5 +61,7 @@ for f in README ddns-update.conf; do
 	check "$f: 'chown root:ddns-update' hint" "1" "$( [ "$(grep -c 'chown root:ddns-update' "$ROOT/$f")" -ge 1 ] && echo 1 || echo 0)"
 	check "$f: 'chmod 640' hint" "1" "$( [ "$(grep -c 'chmod 640' "$ROOT/$f")" -ge 1 ] && echo 1 || echo 0)"
 done
+# A manual install has no package to create the group the chown names.
+check "README: 'groupadd -r ddns-update' hint" "1" "$(grep -c 'groupadd -r ddns-update' "$ROOT/README")"
 
 exit $fail

@@ -58,6 +58,12 @@ getent passwd %{name} > /dev/null || %{_sbindir}/useradd -r -g %{name} -d / -s /
 exit 0
 
 %post
+# An upgrade keeps an edited ddns-update.conf (noreplace) with its old owner,
+# the ddns-update user. Give it to root, as on a new install (audit H3).
+conf=%{_sysconfdir}/%{name}/%{name}.conf
+if [ -f "$conf" ] && [ ! -L "$conf" ] && [ "$(stat -c %U "$conf")" = %{name} ]; then
+	chown root:%{name} "$conf" && chmod 640 "$conf" || :
+fi
 %if 0%{?fedora} > 14 || 0%{?rhel} > 6
 %if 0%{?fedora} >= 18
 	%systemd_post %{name}.service

@@ -17,7 +17,8 @@ MANUAL INSTALLATION
                      > /etc/ddns-update/my.dynamic.com.key)
    chown root:ddns-update /etc/ddns-update/my.dynamic.com.key
    chmod 640 /etc/ddns-update/my.dynamic.com.key
-   (root owns it; the ddns-update user, which runs the service, can only
+   (without the package, first create the group: groupadd -r ddns-update;
+   root owns it; the ddns-update user, which runs the service, can only
    read it), and add the same key block to the DNS server's named.conf.
    An old dnssec-keygen K*.private file still works, but nsupdate warns
    "Use of K* file pairs for HMAC is deprecated". To convert it (the secret
